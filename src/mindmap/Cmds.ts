@@ -5,6 +5,7 @@ import { selectionRoots, containsNode } from './selection';
 export abstract class Command {
     name:string;
     mind?:any;
+    viewOnly = false;
     constructor(name:string) {
         this.name = name;
     }
@@ -17,7 +18,7 @@ export abstract class Command {
             var m = mind||this.mind;
             if(m){
                 m.emit('renderEditNode',{});
-                m.emit('mindMapChange',{});
+                if (!this.viewOnly) m.emit('mindMapChange',{});
             }
     }
 }
@@ -28,6 +29,7 @@ export class AddNode extends Command {
     parent:INode = null;
     mind:MindMap =null;
     index:number = -1;
+    edit = true;
     editTimer?: ReturnType<typeof setTimeout>;
     constructor(node:INode, parent:INode, mind?:MindMap) {
         super('addNode');
@@ -46,10 +48,15 @@ export class AddNode extends Command {
         this.refresh();
         this.mind.clearSelectNode();
         clearTimeout(this.editTimer);
+        if (!this.edit) return true;
         this.editTimer = setTimeout(()=>{
             if (this.mind.getNodeById(this.node.getId()) !== this.node) return;
             const parent = this.virtualParent && this.mind.getNodeById(this.virtualParent.getId());
             const editor = parent?.children.find(child => child.virtualSource === this.node) || this.node;
+            if (this.mind.view?.outline?.active) {
+                this.mind.setSelectedNodes([editor], editor, false);
+                return;
+            }
             editor.select();
             editor.edit();
         },0);
@@ -256,6 +263,7 @@ export class MovePos extends Command {
 
 export class CollapseNode extends Command{
    node:INode;
+   viewOnly = true;
    constructor(node:INode){
        super('collapseNOde')
        this.node = node;
@@ -280,6 +288,7 @@ export class CollapseNode extends Command{
 
 export class ExpandNode extends Command{
     node:INode;
+    viewOnly = true;
     constructor(node:INode){
         super('collapseNOde')
         this.node = node;

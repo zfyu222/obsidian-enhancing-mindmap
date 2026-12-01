@@ -1,0 +1,446 @@
+import { Component, MarkdownRenderer, Menu } from 'obsidian';
+import type { MindMapView } from './MindMapView';
+import type MindMap from './mindmap/mindmap';
+import type INode from './mindmap/INode';
+import { t } from './lang/helpers';
+
+type Label = Parameters<typeof t>[0];
+type DraftAction = 'edit' | 'child' | 'sibling';
+type Row = {
+  element: HTMLElement;
+  marker: HTMLButtonElement;
+  caption: HTMLElement;
+  preview: HTMLElement;
+  renderer?: Component;
+  text?: string;
+};
+
+const icons = {
+  canvas: '<rect x="9" y="2.5" width="6" height="5" rx="1"/><rect x="2.5" y="16.5" width="6" height="5" rx="1"/><rect x="15.5" y="16.5" width="6" height="5" rx="1"/><path d="M12 7.5v5m-6.5 4v-4h13v4"/>',
+  undo: '<path d="m9 5-5 5 5 5m-5-5h10a6 6 0 0 1 6 6v2"/>',
+  redo: '<path d="m15 5 5 5-5 5m5-5H10a6 6 0 0 0-6 6v2"/>',
+  child: '<path d="M5 4v13h7m5-4v8m-4-4h8"/><circle cx="5" cy="4" r="1"/>',
+  sibling: '<path d="M5 6h9M5 12h7m5 2v8m-4-4h8"/>',
+  edit: '<path d="m15 5 4 4M4 20l5-1L21 7a2 2 0 0 0-4-4L5 15l-1 5Z"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  fold: '<path d="m9 5 7 7-7 7"/>'
+};
+
+const draftLabels: Record<DraftAction, Label> = {
+  edit: 'Edit outline node', child: 'Add child', sibling: 'Add sibling'
+};
+
+/** A vertical projection of the active map. Commands and persistence belong to the map. */
+export default class MindMapOutline {
+  readonly element: HTMLElement;
+  active = false;
+  composing = false;
+  private scope?: INode;
+  private rows = new Map<INode, Row>();
+  private marked?: HTMLElement;
+  private frame?: number;
+  private draft?: { node: INode; action: DraftAction };
+  private readonly doc: Document;
+  private readonly win: Window;
+  private readonly renderer: Component;
+  private readonly list: HTMLElement;
+  private readonly breadcrumb: HTMLElement;
+  private readonly scopeTitle: HTMLElement;
+  private readonly selectionTitle: HTMLElement;
+  private readonly actions: HTMLElement;
+  private readonly composer: HTMLElement;
+  private readonly composerTitle: HTMLElement;
+  private readonly input: HTMLTextAreaElement;
+  private readonly undoButton: HTMLButtonElement;
+  private readonly redoButton: HTMLButtonElement;
+  private readonly editButton: HTMLButtonElement;
+  private readonly childButton: HTMLButtonElement;
+  private readonly siblingButton: HTMLButtonElement;
+  private readonly moreButton: HTMLButtonElement;
+
+  constructor(private map: MindMap, private view: MindMapView, private host: HTMLElement, showCanvas: () => void) {
+    this.doc = host.ownerDocument;
+    this.win = this.doc.defaultView;
+    this.renderer = view.addChild(new Component());
+    this.element = this.make('section', 'mm-outline', host);
+    this.element.setAttribute('aria-label', t('Outline view'));
+    const header = this.make('div', 'mm-outline-header', this.element);
+    const mode = this.make('div', 'mm-outline-mode', header);
+    const current = this.make('span', 'mm-outline-current-mode', mode);
+    current.textContent = t('Outline view');
+    this.button(mode, 'canvas', 'Map canvas', showCanvas, 'Map canvas');
+    const history = this.make('div', 'mm-outline-history', header);
+    this.undoButton = this.button(history, 'undo', 'Undo', () => this.history(false));
+    this.redoButton = this.button(history, 'redo', 'Redo', () => this.history(true));
+
+    this.breadcrumb = this.make('div', 'mm-outline-breadcrumb', this.element);
+    const back = this.make('button', '', this.breadcrumb);
+    back.type = 'button';
+    back.textContent = t('Whole map');
+    back.addEventListener('click', () => this.focusBranch());
+    const separator = this.make('span', '', this.breadcrumb);
+    separator.textContent = '/';
+    separator.setAttribute('aria-hidden', 'true');
+    this.scopeTitle = this.make('span', 'mm-outline-truncate', this.breadcrumb);
+    this.breadcrumb.hidden = true;
+
+    this.list = this.make('div', 'mm-outline-list', this.element);
+    const footer = this.make('div', 'mm-outline-footer', this.element);
+    this.actions = this.make('div', 'mm-outline-dock', footer);
+    this.selectionTitle = this.make('div', 'mm-outline-selection mm-outline-truncate', this.actions);
+    const controls = this.make('div', 'mm-outline-controls', this.actions);
+    this.childButton = this.button(controls, 'child', 'Add child', () => this.start('child'), 'Outline add child');
+    this.siblingButton = this.button(controls, 'sibling', 'Add sibling', () => this.start('sibling'), 'Outline add sibling');
+    this.editButton = this.button(controls, 'edit', 'Edit outline node', () => this.start('edit'));
+    this.moreButton = this.button(controls, 'more', 'Outline node actions', event => this.menu(event));
+
+    this.composer = this.make('div', 'mm-outline-composer', footer);
+    this.composer.hidden = true;
+    const label = this.make('label', 'mm-outline-editor-label', this.composer);
+    this.composerTitle = this.make('span', '', label);
+    this.input = this.make('textarea', 'mm-outline-input', label);
+    this.input.rows = 3;
+    this.input.addEventListener('compositionstart', () => { this.composing = true; });
+    this.input.addEventListener('compositionend', () => { this.composing = false; this.updateControls(); });
+    this.input.addEventListener('input', () => this.updateControls());
+    const editorActions = this.make('div', 'mm-outline-editor-actions', this.composer);
+    const cancel = this.make('button', '', editorActions);
+    cancel.type = 'button';
+    cancel.textContent = t('Cancel');
+    cancel.addEventListener('click', () => { if (!this.composing) this.closeEditor(true); });
+    const save = this.make('button', 'mm-outline-save', editorActions);
+    save.type = 'button';
+    save.textContent = t('Save outline node');
+    save.addEventListener('click', () => this.saveDraft());
+
+    this.element.addEventListener('keydown', this.keydown);
+    this.map.on('toolbarChange', this.queueRender);
+    this.updateControls();
+  }
+
+  private make<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, parent: HTMLElement) {
+    const element = this.doc.createElement(tag);
+    if (className) element.className = className;
+    parent.append(element);
+    return element;
+  }
+
+  private button(parent: HTMLElement, icon: keyof typeof icons, label: Label, action: (event: MouseEvent) => void, text?: Label) {
+    const button = this.make('button', 'mm-outline-button', parent);
+    button.type = 'button';
+    button.dataset.action = icon;
+    button.title = t(label);
+    button.setAttribute('aria-label', t(label));
+    button.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[icon]}</svg>`;
+    if (text) this.make('span', '', button).textContent = t(text);
+    button.addEventListener('click', action);
+    return button;
+  }
+
+  setActive(active: boolean) {
+    this.active = active;
+    this.element.hidden = !active;
+    this.host.parentElement?.classList.toggle('mm-outline-mode-active', active);
+    if (active) this.render();
+  }
+
+  queueRender = () => {
+    if (!this.active || this.frame !== undefined) return;
+    this.frame = this.win.requestAnimationFrame(() => {
+      this.frame = undefined;
+      this.render();
+    });
+  };
+
+  private title(node?: INode) {
+    return node?.data.text.trim().split('\n', 1)[0] || t('Empty outline node');
+  }
+
+  private select(node: INode) {
+    this.map.setSelectedNodes([node], node, false);
+    this.updateControls();
+  }
+
+  private selected() {
+    const node = this.map.selectNode;
+    return this.rows.has(node) ? node : this.scope || this.map.root;
+  }
+
+  private siblingsAllowed(node?: INode) {
+    return !!node?.parent && !node.virtualRoot;
+  }
+
+  private updateControls() {
+    const node = this.selected();
+    const history = this.map.exec.history;
+    const changed = !!this.draft && (this.draft.action === 'edit' ?
+      this.input.value !== this.draft.node.data.text : !!this.input.value.trim());
+    this.undoButton.disabled = !history.canUndo() && !changed;
+    this.redoButton.disabled = !history.canRedo() || changed;
+    this.childButton.disabled = !node;
+    this.siblingButton.disabled = !this.siblingsAllowed(node);
+    this.editButton.disabled = !node;
+    this.moreButton.disabled = !node || node === this.map.root;
+    this.selectionTitle.textContent = node ? this.title(node) : '';
+    this.selectionTitle.title = this.selectionTitle.textContent;
+    const row = this.rows.get(node)?.element;
+    if (row !== this.marked) {
+      this.marked?.removeAttribute('aria-current');
+      row?.setAttribute('aria-current', 'true');
+      this.marked = row;
+    }
+  }
+
+  private start(action: DraftAction, node = this.selected()) {
+    if (!node || this.composing || (action === 'sibling' && !this.siblingsAllowed(node))) return;
+    this.select(node);
+    this.draft = { action, node };
+    this.composerTitle.textContent = t(draftLabels[action]);
+    this.input.value = action === 'edit' ? node.data.text : '';
+    this.actions.hidden = true;
+    this.composer.hidden = false;
+    // Focus in the tap handler so mobile WebViews can open the native keyboard.
+    this.input.focus({ preventScroll: true });
+    this.input.setSelectionRange(this.input.value.length, this.input.value.length);
+    this.updateControls();
+  }
+
+  private closeEditor(focus = false) {
+    this.draft = undefined;
+    this.composing = false;
+    this.composer.hidden = true;
+    this.actions.hidden = false;
+    this.updateControls();
+    if (focus) this.rows.get(this.selected())?.element.focus({ preventScroll: true });
+  }
+
+  /** Before navigation, keep a changed draft. A new blank draft is created only on Save. */
+  commit(allowEmpty = false): boolean {
+    if (!this.draft) return false;
+    const { action, node } = this.draft;
+    const text = this.input.value;
+    this.closeEditor();
+    if (this.map.getNodeById(node.getId()) !== node) return false;
+    if (action === 'edit') {
+      if (text === node.data.text) return false;
+      this.map.execute('changeNodeText', { node, text, oldText: node.data.text });
+      return true;
+    }
+    if (!allowEmpty && !text.trim()) return false;
+    const parent = action === 'child' ? node : node.parent;
+    if (!parent) return false;
+    if (!parent.isExpand) parent.expand();
+    const index = action === 'sibling' ? parent.children.indexOf(node) + 1 : undefined;
+    const created = this.map.execute(action === 'child' ? 'addChildNode' : 'addSiblingNode', { parent, index, text, edit: false });
+    if (!created) return false;
+    const visible = parent.virtualSource ? parent.children.find(child => child.virtualSource === created) || created : created;
+    this.select(visible);
+    return true;
+  }
+
+  private saveDraft() {
+    if (this.composing) return;
+    this.commit(true);
+    this.reveal();
+  }
+
+  private history(redo: boolean) {
+    if (this.composing) return;
+    this.commit();
+    if (redo) this.map.redo();
+    else this.map.undo();
+    this.render();
+    this.reveal();
+  }
+
+  private keydown = (event: KeyboardEvent) => {
+    if (this.composing || event.isComposing || event.keyCode === 229) return;
+    const mod = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    if (mod && !event.altKey && (key === 'z' || (key === 'y' && !event.shiftKey))) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.history(key === 'y' || event.shiftKey);
+    } else if (this.draft && (key === 'escape' || (key === 'enter' && mod))) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (key === 'escape') this.closeEditor(true);
+      else this.saveDraft();
+    }
+  };
+
+  private focusBranch(node?: INode) {
+    this.commit();
+    const previous = this.scope;
+    this.scope = node;
+    if (node || previous) this.select(node || previous);
+    this.render();
+    if (node) this.list.scrollTop = 0;
+    else this.reveal();
+  }
+
+  private menu(event: MouseEvent) {
+    const node = this.selected();
+    if (!node) return;
+    const menu = new Menu(this.view.app);
+    if (node !== this.map.root && node !== this.scope) {
+      menu.addItem(item => item.setTitle(t('Focus outline branch')).setIcon('list-tree').onClick(() => this.focusBranch(node)));
+    }
+    if (node.virtualRoot || node.data.summaryRoot || node.parent) {
+      menu.addItem(item => item.setTitle(t(node.virtualRoot ? 'Detach virtual branch' : 'Delete outline branch'))
+        .setIcon('trash').onClick(() => {
+          this.map.deleteSelectedNodes([node]);
+          this.render();
+          this.reveal();
+        }));
+    }
+    menu.showAtMouseEvent(event);
+  }
+
+  private createRow(node: INode): Row {
+    const element = this.doc.createElement('article');
+    element.className = 'mm-outline-row';
+    element.dataset.nodeId = node.getId();
+    element.tabIndex = 0;
+    const marker = this.button(element, 'fold', 'Collapse node', () => {
+      this.commit();
+      this.map.execute(node.isExpand ? 'collapseNode' : 'expandNode', { node });
+      this.render();
+    });
+    const content = this.make('div', 'mm-outline-content', element);
+    const caption = this.make('span', 'mm-outline-caption', content);
+    const preview = this.make('div', 'mm-outline-preview', content);
+    element.addEventListener('click', event => {
+      const target = event.target as Element;
+      const anchor = target.closest('a.internal-link');
+      const path = this.view.file?.path;
+      if (anchor && path) {
+        const link = anchor.getAttribute('data-href') || anchor.getAttribute('href');
+        if (!link) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.commit();
+        void this.view.app.workspace.openLinkText(link, path, event.ctrlKey || event.metaKey);
+      } else if (!target.closest('button, a, input') && !this.win.getSelection()?.toString()) {
+        this.commit();
+        this.select(node);
+      }
+    });
+    element.addEventListener('keydown', event => {
+      if (event.target !== element || (event.key !== 'Enter' && event.key !== ' ')) return;
+      event.preventDefault();
+      this.commit();
+      this.select(node);
+    });
+    return { element, marker, caption, preview };
+  }
+
+  private updatePreview(row: Row, node: INode) {
+    const text = node.data.text;
+    if (row.text === text) return;
+    row.text = text;
+    if (row.renderer) this.renderer.removeChild(row.renderer);
+    const preview = this.doc.createElement('div');
+    preview.className = row.preview.className;
+    row.preview.replaceWith(preview);
+    row.preview = preview;
+    const renderPlain = () => { preview.textContent = text || t('Empty outline node'); };
+    preview.classList.toggle('is-empty', !text.trim());
+    if (!text.trim()) {
+      renderPlain();
+      row.renderer = undefined;
+      return;
+    }
+    row.renderer = this.renderer.addChild(new Component());
+    void MarkdownRenderer.renderMarkdown(text, preview, this.map.path || '', row.renderer).catch(renderPlain);
+  }
+
+  render() {
+    if (!this.active || !this.map.root) return;
+    if (this.scope && this.map.getNodeById(this.scope.getId()) !== this.scope) this.scope = undefined;
+    this.breadcrumb.hidden = !this.scope;
+    this.scopeTitle.textContent = this.scope ? this.title(this.scope) : '';
+
+    // A graft is projected under its target and a summary follows its last member.
+    const grafts = new Map<INode, INode[]>();
+    for (const { target, node } of this.map.grafts?.roots || []) {
+      const list = grafts.get(target) || [];
+      list.push(node);
+      grafts.set(target, list);
+    }
+    const summaries = new Map<INode, INode[]>();
+    const items = this.map.summaries?.items;
+    if (items?.length) {
+      const originals = new Map<string, INode>();
+      this.map.traverseDF((node: INode) => originals.set(node.getId(), node));
+      for (const summary of items) {
+        if (summary.invalid) continue;
+        const members: INode[] = summary.memberIds.map((id: string) => originals.get(id));
+        if (!members.length || members.some(member => !member?.parent)) continue;
+        const last = members.reduce((a, b) => a.getIndex() > b.getIndex() ? a : b);
+        const list = summaries.get(last) || [];
+        list.push(summary.root);
+        summaries.set(last, list);
+      }
+    }
+
+    const visible = new Set<INode>();
+    const stack = [{ node: this.scope || this.map.root, depth: 0 }];
+    let position = this.list.firstChild;
+    while (stack.length) {
+      const { node, depth } = stack.pop();
+      visible.add(node);
+      const row = this.rows.get(node) || this.createRow(node);
+      this.rows.set(node, row);
+      row.element.style.setProperty('--mm-outline-depth', String(Math.min(depth, 4)));
+      row.element.classList.toggle('is-root', depth === 0);
+      const kind = node.data.summaryRoot ? t('Outline summary') : node.virtualRoot ? t('Outline virtual branch') : '';
+      const level = depth > 4 ? `${t('Outline level')} ${depth + 1}` : '';
+      row.caption.textContent = [kind, level].filter(Boolean).join(' · ');
+      row.caption.hidden = !row.caption.textContent;
+      if (row.element !== position) this.list.insertBefore(row.element, position);
+      position = row.element.nextSibling;
+      this.updatePreview(row, node);
+
+      const children = [...node.children, ...(grafts.get(node) || [])];
+      const label = t(node.isExpand ? 'Collapse node' : 'Expand node');
+      row.marker.disabled = !children.length;
+      row.marker.title = children.length ? label : '';
+      row.marker.setAttribute('aria-label', label);
+      row.marker.setAttribute('aria-expanded', String(!!children.length && node.isExpand));
+      if (!node.isExpand) continue;
+      for (let index = children.length - 1; index >= 0; index--) {
+        const child = children[index];
+        const after = summaries.get(child) || [];
+        for (let i = after.length - 1; i >= 0; i--) stack.push({ node: after[i], depth: depth + 1 });
+        stack.push({ node: child, depth: depth + 1 });
+      }
+    }
+    for (const [node, row] of this.rows) {
+      if (visible.has(node)) continue;
+      if (row.renderer) this.renderer.removeChild(row.renderer);
+      row.element.remove();
+      this.rows.delete(node);
+    }
+    this.updateControls();
+  }
+
+  reveal(node = this.map.selectNode) {
+    if (!this.active || !this.map.root) return;
+    this.render();
+    if (node && this.scope && !this.rows.has(node)) {
+      this.scope = undefined;
+      this.render();
+    }
+    const row = this.rows.get(node || this.selected());
+    row?.element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  destroy() {
+    if (this.frame !== undefined) this.win.cancelAnimationFrame(this.frame);
+    this.map.off('toolbarChange', this.queueRender);
+    this.view.removeChild(this.renderer);
+    this.setActive(false);
+    this.element.remove();
+  }
+}

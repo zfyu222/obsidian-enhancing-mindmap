@@ -109,6 +109,7 @@ export class SearchNavigation {
         if(!pending||!view.searchReady||!map?.root)return;
         this.pending=undefined;if(pending.file&&pending.file!==view.file?.path)return;
         if(map.isComposing)return;
+        view.outline?.commit();
         map.finishEditingForHistory();
         const node=resolveSearchNode(view,pending.request);if(!node)return;
         // resolveSearchNode may switch to the page that owns the hit.
@@ -118,6 +119,12 @@ export class SearchNavigation {
         expand(node);
         if(node.data.summaryTree){const item=active.summaries?.items.find((entry:any)=>entry.id===node.data.summaryTree);item?.memberIds.forEach((id:string)=>{const member=active.getNodeById(id);if(member)expand(member);});}
         const panel=view.panel;if(panel?.element.classList.contains('mm-mobile-panel')&&!panel.element.hidden)panel.toggle();
+        if (view.outline?.active) {
+            active.refresh();
+            active.setSelectedNodes([node], node, false);
+            view.outline.reveal(node);
+            return;
+        }
         active.refresh();active.setSelectedNodes([node],node);centerSearchNode(active,node);
         const file=view.file?.path;
         const center=()=>{if(view.mindmap===active&&view.file?.path===file&&active.getNodeById(node.getId())===node)centerSearchNode(active,node);};

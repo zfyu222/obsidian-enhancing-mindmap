@@ -2475,6 +2475,7 @@ export default class MindMap {
         this.relations?.render();
         this.highlights?.refresh();
         this.viewHistory?.seed();
+        this.view?.outline?.queueRender();
     }
 
     emit(name: string, data?: any) {

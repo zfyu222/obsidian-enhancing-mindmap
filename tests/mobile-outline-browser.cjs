@@ -1,0 +1,227 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require(process.argv[2] || 'playwright');
+
+const repo = path.resolve(__dirname, '..');
+const bundle = fs.readFileSync(path.join(repo, 'main.js'), 'utf8');
+const styles = fs.readFileSync(path.join(repo, 'styles.css'), 'utf8');
+
+async function openFixture(browser, mobile) {
+    const page = await browser.newPage({
+        viewport: mobile ? { width: 360, height: 740 } : { width: 1100, height: 740 },
+        hasTouch: mobile,
+        isMobile: mobile
+    });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.setDefaultTimeout(8000);
+    await page.setContent(`<meta name="viewport" content="width=device-width,initial-scale=1"><style>${styles}
+        :root{--background-primary:#fff;--background-secondary:#f3f4f8;--text-normal:#202331;--text-muted:#535969;
+        --text-accent:#5044b7;--interactive-accent:#5e52c4;--text-on-accent:white;--background-modifier-border:#dedfe7;
+        --background-modifier-border-focus:#a29ed5;--background-modifier-hover:#e8e8f1}
+        body{margin:0;font:16px system-ui}#host{height:100dvh;width:100vw}button{cursor:pointer}
+        </style><div class="view-content" id="host"></div>`);
+    await page.addScriptTag({ content: `
+        class Component {
+            constructor() { this.children = new Set(); }
+            addChild(child) { this.children.add(child); return child; }
+            removeChild(child) { this.children.delete(child); return child; }
+        }
+        class TextFileView extends Component {
+            constructor(leaf) { super(); this.leaf = leaf; this.contentEl = leaf.host; this.app = leaf.app; }
+            requestSave() { this.saved = this.getViewData(); this.writes = (this.writes || 0) + 1; }
+            async save() { this.requestSave(); }
+            async onUnloadFile() { await this.save(); }
+        }
+        class Menu {
+            constructor() { this.items = []; }
+            addItem(build) {
+                const item = { setTitle(text) { this.text = text; return this; }, setIcon() { return this; },
+                    onClick(action) { this.action = action; return this; } };
+                build(item);
+                this.items.push(item);
+                return this;
+            }
+            showAtMouseEvent() {
+                document.querySelector('.fixture-menu')?.remove();
+                const popup = document.createElement('div');
+                popup.className = 'fixture-menu';
+                popup.style.cssText = 'position:fixed;right:8px;bottom:90px;z-index:10;background:white';
+                this.items.forEach(item => {
+                    const button = document.createElement('button'); button.textContent = item.text;
+                    button.onclick = () => { popup.remove(); item.action(); };
+                    popup.append(button);
+                });
+                document.body.append(popup);
+            }
+        }
+        const obsidianStub = {
+            Component, TextFileView, Menu, Plugin: class {}, PluginSettingTab: class {},
+            Notice: class { constructor(text) { window.lastNotice = text; } },
+            Platform: { isMobile: ${mobile}, isDesktop: ${!mobile} }, moment: { locale: () => 'zh-cn' },
+            MarkdownRenderer: { async renderMarkdown(text, element) {
+                const paragraph = document.createElement('p');
+                if (text.startsWith('[[') && text.endsWith(']]')) {
+                    const anchor = document.createElement('a'); anchor.className = 'internal-link';
+                    anchor.href = text.slice(2, -2); anchor.textContent = anchor.getAttribute('href'); paragraph.append(anchor);
+                } else if (text.startsWith(String.fromCharCode(96).repeat(3))) {
+                    const code = document.createElement('pre'); code.textContent = text; element.append(code); return;
+                } else paragraph.textContent = text;
+                element.append(paragraph);
+            }}
+        };
+        HTMLElement.prototype.findAll = function (selector) { return Array.from(this.querySelectorAll(selector)); };
+        HTMLElement.prototype.hasClass = function (name) { return this.classList.contains(name); };
+        (function (require, module, exports) {
+            ${bundle}
+            const host = document.querySelector('#host');
+            const app = { metadataCache: { getFileCache: () => ({}) }, workspace: {
+                getActiveViewOfType: () => window.view,
+                openLinkText: async (...args) => { window.openedLink = args; }
+            } };
+            const leaf = { host, app, id: 'fixture' };
+            window.view = new MindMapView(leaf, { settings: { canvasSize: 8000, headLevel: 2 } });
+            leaf.view = view;
+            view.file = { path: '项目笔记.md', basename: '项目笔记' };
+            const root = [
+                '# 年度阅读计划', '', '## 想读的书',
+                '- 阅读方法 <!-- mm:node {"id":"books"} -->',
+                '\\t- 每周整理一次笔记', '- [[书单]]',
+                '', '## 阅读进度', '- 每月回顾 <!-- mm:node {"id":"progress"} -->',
+                '', '## 已读摘录', '- 记录值得重读的段落'
+            ].join('\\n');
+            const summaries = summaryMarkdown([{ id:'summary', memberIds:['books'],
+                root:{ id:'summary', text:'先看目录，再确定精读章节', children:[] } }]);
+            const grafts = graftsMarkdown([{ id:'g1', source:'books', target:'progress' }]);
+            view.setViewData(serializePages([
+                { meta: { id:'p1',name:'学习计划' }, content: composePage(root, '', summaries) },
+                { meta: { id:'p2',name:'收集箱' }, content: '# 待整理\\n\\n## 待归档' }
+            ], true) + '\\n\\n' + grafts);
+        })(name => { if (name === 'obsidian') return obsidianStub; throw new Error(name); }, { exports: {} }, {});
+    ` });
+    try {
+        await page.waitForFunction(() => window.view?.searchReady);
+    } catch (error) {
+        if (errors.length) throw new Error(errors.join('\n'), { cause: error });
+        throw error;
+    }
+    return { page, errors };
+}
+
+(async () => {
+    const browser = await chromium.launch({ headless: true, ...(process.argv[3] ? { channel: process.argv[3] } : {}) });
+    try {
+        const { page, errors } = await openFixture(browser, true);
+        const outline = page.locator('.mm-outline');
+        const controls = id => outline.locator(`button[data-action="${id}"]`);
+        const row = text => outline.locator('.mm-outline-row').filter({ has: page.locator('.mm-outline-preview').getByText(text, { exact: true }) });
+        const input = outline.locator('textarea');
+        const save = outline.getByRole('button', { name: '保存', exact: true });
+        const select = text => row(text).locator('.mm-outline-preview').tap();
+        const names = () => page.evaluate(() => view.mindmap.root.children.map(node => node.data.text));
+        assert.equal(await outline.isVisible(), true);
+        assert.equal(await controls('sibling').isDisabled(), true);
+        assert.equal(await page.locator('.mm-viewport').isVisible(), false);
+        assert.equal(await outline.getByText('概括', { exact: true }).count(), 1);
+        assert.equal(await outline.getByText('虚拟分支', { exact: true }).count(), 1);
+        assert.equal(await outline.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+        const dir = path.join(repo, 'node_modules', '.cache', 'mindmap-tests');
+        fs.mkdirSync(dir, { recursive: true });
+        await select('想读的书');
+        await page.screenshot({ path: path.join(dir, 'mobile-outline.png') });
+
+        await outline.getByRole('link', { name: '书单' }).tap();
+        assert.deepEqual(await page.evaluate(() => openedLink), ['书单', '项目笔记.md', false]);
+        await select('想读的书');
+        await controls('child').tap();
+        assert.equal(await input.evaluate(el => document.activeElement === el), true);
+        await input.fill('新子节点');
+        await input.dispatchEvent('compositionstart');
+        await save.tap();
+        assert.equal(await row('新子节点').count(), 0);
+        await input.dispatchEvent('compositionend');
+        await save.tap();
+        assert.equal(await row('新子节点').isVisible(), true);
+        await controls('sibling').tap();
+        await input.fill('新的同级节点');
+        await save.tap();
+        assert.deepEqual(await page.evaluate(() => view.mindmap.root.children[0].children.map(n => n.data.text)),
+            ['阅读方法', '[[书单]]', '新子节点', '新的同级节点']);
+        await controls('undo').tap();
+        assert.equal(await row('新的同级节点').count(), 0);
+        await controls('redo').tap();
+        assert.equal(await row('新的同级节点').isVisible(), true);
+
+        await select('新的同级节点');
+        await controls('edit').tap();
+        await input.fill('未提交的草稿');
+        await outline.getByRole('button', { name: '取消', exact: true }).tap();
+        assert.equal(await row('新的同级节点').isVisible(), true);
+        await controls('edit').tap();
+        await input.fill('新标题');
+        await save.tap();
+        assert.equal(await row('新标题').isVisible(), true);
+
+        const writes = await page.evaluate(() => view.writes);
+        await row('想读的书').locator('button').tap();
+        assert.equal(await row('新标题').count(), 0);
+        assert.equal(await page.evaluate(() => view.writes), writes);
+        await controls('undo').tap();
+        assert.equal(await row('新标题').isVisible(), true);
+        await select('想读的书');
+        await controls('more').tap();
+        await page.getByRole('button', { name: '聚焦此分支' }).tap();
+        assert.equal(await row('阅读进度').count(), 0);
+        await outline.getByRole('button', { name: '整张导图' }).tap();
+        assert.equal(await row('阅读进度').isVisible(), true);
+
+        const mirror = outline.locator('.mm-outline-row').filter({ hasText: '虚拟分支' });
+        await mirror.locator('.mm-outline-preview').tap();
+        assert.equal(await controls('sibling').isDisabled(), true);
+        await controls('edit').tap();
+        await input.fill('更新阅读方法');
+        await save.tap();
+        assert.equal(await row('更新阅读方法').count(), 2);
+        await controls('undo').tap();
+        assert.equal(await row('阅读方法').count(), 2);
+
+        await select('新标题');
+        await controls('more').tap();
+        await page.getByRole('button', { name: '删除节点及子节点' }).tap();
+        assert.equal(await row('新标题').count(), 0);
+        await controls('undo').tap();
+        assert.equal(await row('新标题').isVisible(), true);
+
+        await select('已读摘录');
+        await controls('edit').tap();
+        await input.fill('摘录与笔记');
+        await page.getByRole('tab', { name: '收集箱' }).tap();
+        assert.deepEqual(await names(), ['待归档']);
+        await page.getByRole('tab', { name: '学习计划' }).tap();
+        assert.ok((await names()).includes('摘录与笔记'));
+        await controls('canvas').tap();
+        assert.equal(await page.locator('.mm-viewport').isVisible(), true);
+        await page.locator('.mm-toolbar [data-action="outline"]').tap();
+        await page.evaluate(() => view.setViewData(view.saved));
+        assert.equal(await row('新标题').isVisible(), true);
+        assert.ok((await names()).includes('摘录与笔记'));
+        assert.equal(await outline.getByText('虚拟分支', { exact: true }).count(), 1);
+        assert.ok((await page.evaluate(() => view.saved)).includes('mm:summary'));
+        await select('摘录与笔记');
+        await controls('edit').tap();
+        await input.fill('关闭时保存');
+        await page.evaluate(() => view.onUnloadFile(view.file));
+        assert.ok((await page.evaluate(() => view.saved)).includes('关闭时保存'));
+        assert.deepEqual(errors, []);
+
+        const desktop = await openFixture(browser, false);
+        assert.equal(await desktop.page.locator('.mm-viewport').isVisible(), true);
+        await desktop.page.locator('.mm-toolbar [data-action="outline"]').click();
+        assert.equal(await desktop.page.locator('.mm-outline').isVisible(), true);
+        assert.deepEqual(desktop.errors, []);
+        console.log('Touch outline: mode defaults, folds, focus, links, IME guard, child/sibling insertion, edit, history, page drafts and Markdown reload passed.');
+    } finally {
+        await browser.close();
+    }
+})().catch(error => { console.error(error); process.exitCode = 1; });

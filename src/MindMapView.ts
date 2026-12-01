@@ -23,6 +23,7 @@ import MindMap from "./mindmap/mindmap";
 import INode, { INodeData } from './mindmap/INode'
 import { prepareMainMarkdown, sourceNodeContent } from './summary/markdown';
 import MindMapToolbar from './MindMapToolbar';
+import MindMapOutline from './MindMapOutline';
 import PageTabs from './PageTabs';
 import { composePage } from './pages/model';
 import { PageDocument, PageState } from './pages/document';
@@ -54,6 +55,8 @@ export class MindMapView extends TextFileView implements HoverParent {
   id: string = (this.leaf as any).id;
   mindmap: MindMap | null;
   toolbar: MindMapToolbar | null;
+  outline: MindMapOutline | null;
+  private outlineMode = Platform.isMobile;
   panel: MindMapPanel | null;
   pageTabs: PageTabs | null;
   pageDocument: PageDocument | null = null;
@@ -215,7 +218,27 @@ export class MindMapView extends TextFileView implements HoverParent {
 
   /** Text being edited is a draft until committed; page switches must keep it. */
   private commitDraft() {
+    this.outline?.commit();
     if (this.mindmap?.root) this.mindmap.finishEditingForHistory();
+  }
+
+  private setOutlineMode(active: boolean) {
+    if (!this.mindmap?.root || this.outlineMode === active || this.outline?.composing || this.mindmap.isComposing) return;
+    this.commitDraft();
+    this.outlineMode = active;
+    if (active && !this.outline) this.createOutline();
+    this.outline?.setActive(active);
+    if (active) {
+      this.outline.reveal();
+    } else {
+      this.mindmap.refresh();
+      const node = this.mindmap.selectNode;
+      if (node?.isShow()) this.mindmap.centerOnNode(node);
+    }
+  }
+
+  private createOutline() {
+    this.outline = new MindMapOutline(this.mindmap, this, this.mindmap.containerEL.parentElement, () => this.setOutlineMode(false));
   }
 
   async saveBeforeMarkdownView() {
@@ -379,7 +402,10 @@ export class MindMapView extends TextFileView implements HoverParent {
 
 
   async onClose() {
+    if (this.outline?.commit() && this.file) await this.save();
     this.searchReady=false;this.renderGeneration++;clearTimeout(this.initTimer);this.searchNavigation.clear();
+    this.outline?.destroy();
+    this.outline = null;
     this.panel?.destroy();
     this.panel = null;
     this.toolbar?.destroy();
@@ -396,6 +422,13 @@ export class MindMapView extends TextFileView implements HoverParent {
     }
 
 
+  }
+
+  async onUnloadFile(file: TFile) {
+    this.outline?.commit();
+    this.outline?.destroy();
+    this.outline = null;
+    await super.onUnloadFile(file);
   }
 
   clear() {
@@ -429,6 +462,8 @@ export class MindMapView extends TextFileView implements HoverParent {
     const currentHighlights = this.mindmap?.path === this.file?.path ? this.mindmap?.highlights : undefined;
     const highlightState = currentHighlights && {keywords: currentHighlights.keywords.slice(), wholeWord: currentHighlights.wholeWord, colors: currentHighlights.keywords.map(keyword => currentHighlights.color(keyword))};
     const generation=++this.renderGeneration;this.searchReady=false;clearTimeout(this.initTimer);this.searchNavigation.beginRender();
+    this.outline?.destroy();
+    this.outline = null;
     this.panel?.destroy();
     this.panel = null;
     this.toolbar?.destroy();
@@ -454,12 +489,16 @@ export class MindMapView extends TextFileView implements HoverParent {
     this.contentEl.appendChild(body); body.appendChild(viewport);
     this.mindmap = new MindMap(mindData, viewport, this.plugin.settings);
     if (highlightState) this.mindmap.highlights?.set(highlightState.keywords, highlightState.wholeWord, highlightState.colors);
-    this.toolbar = new MindMapToolbar(this.mindmap, this.contentEl);
+    this.toolbar = new MindMapToolbar(this.mindmap, this.contentEl, () => this.setOutlineMode(true));
     this.pageTabs = new PageTabs(this, this.contentEl, body);
     this.panel = new MindMapPanel(this.mindmap, body, () => {
       const settings = (this.app as any).setting;
       settings.open(); settings.openTabById(this.plugin.manifest.id);
     }, Platform.isMobile);
+    if (this.outlineMode) {
+      this.createOutline();
+      this.outline.setActive(true);
+    }
     this.mindmap.colors = this.colors;
     const finish = () => {
       if (generation !== this.renderGeneration) return;
@@ -479,6 +518,7 @@ export class MindMapView extends TextFileView implements HoverParent {
       this.toolbar?.update();
       this.pageTabs?.render();
       this.panel?.update();
+      this.outline?.render();
       this.searchReady=true;this.searchNavigation.flush();
     };
     if (this.firstInit) {
@@ -584,6 +624,8 @@ export class MindMapView extends TextFileView implements HoverParent {
   }
 
   onunload() {
+    this.outline?.destroy();
+    this.outline = null;
     this.searchReady=false;this.renderGeneration++;clearTimeout(this.initTimer);this.searchNavigation.clear();
     this.panel?.destroy();
     this.panel = null;

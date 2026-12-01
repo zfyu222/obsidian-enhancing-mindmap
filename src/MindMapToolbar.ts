@@ -39,7 +39,7 @@ export default class MindMapToolbar {
     this.buttons.center.disabled = !ready;
   };
 
-  constructor(private map: MindMap, host: HTMLElement) {
+  constructor(private map: MindMap, host: HTMLElement, showOutline?: () => void) {
     this.element = document.createElement('div');
     this.element.className = 'mm-toolbar';
     this.element.setAttribute('role', 'group');
@@ -51,6 +51,7 @@ export default class MindMapToolbar {
     });
     // Inline SVG keeps icons available on older Obsidian versions as well.
     const icons: Record<string, string> = {
+      outline: '<path d="M8 5h12M11 12h9M14 19h6M4 5h.01M7 12h.01M10 19h.01"/>',
       viewBack: '<path d="m11 5-7 7 7 7M4 12h16"/>',
       viewForward: '<path d="m13 5 7 7-7 7M4 12h16"/>',
       graft: '<rect x="2" y="3" width="7" height="5" rx="1"/><path d="M5 8v10h7M9 5h8v6" stroke-dasharray="3 2"/><rect x="13" y="15" width="8" height="6" rx="1"/>',
@@ -85,11 +86,12 @@ export default class MindMapToolbar {
         if (!map.root || map.isComposing) return;
         action(event);
         this.update();
-        if (id !== 'viewBack' && id !== 'viewForward' && id !== 'exportImage' && !map.editNode?.data.isEdit) map.focusAfterHistory();
+        if (id !== 'outline' && id !== 'viewBack' && id !== 'viewForward' && id !== 'exportImage' && !map.editNode?.data.isEdit) map.focusAfterHistory();
       });
       this.buttons[id] = el;
       this.element.appendChild(el);
     };
+    if (showOutline) button('outline', t('Outline view'), t('Outline view'), showOutline);
     button('viewBack', t('Previous viewing position'), t('Previous viewing position'), () => map.viewHistory?.go(-1));
     button('viewForward', t('Next viewing position'), t('Next viewing position'), () => map.viewHistory?.go(1));
     button('relation', t('Add relation line'), t('Add relation line'), () => map.relations?.begin());

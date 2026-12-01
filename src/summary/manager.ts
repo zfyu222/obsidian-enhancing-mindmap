@@ -29,7 +29,15 @@ export class SummaryTransaction {
         const map = this.manager.map; map.summaryTransaction = true;
         let changed = false;
         try { changed = action(); return changed; }
-        finally { map.summaryTransaction = false; if (changed) { this.manager.mount(); map.refresh(); map.emit('mindMapChange'); map.emit('toolbarChange'); } }
+        finally {
+            map.summaryTransaction = false;
+            if (changed) {
+                this.manager.mount();
+                map.refresh();
+                if (!this.command.viewOnly) map.emit('mindMapChange');
+                map.emit('toolbarChange');
+            }
+        }
     }
 }
 

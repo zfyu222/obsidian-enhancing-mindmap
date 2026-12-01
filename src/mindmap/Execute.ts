@@ -13,6 +13,7 @@ interface DataProps {
     //change node text
     text?:string,
     oldText?:string,
+    edit?:boolean,
 
     //change root position
     oldPos?:{
@@ -50,6 +51,7 @@ export default class Exec{
                     var node = new INode(d,parent.mindmap);
                     const command = new cmd.AddNode(node, data.parent, parent.mindmap);
                     command.virtualParent = data.virtualParent;
+                    command.edit = data.edit !== false;
                     if (data.index !== undefined) command.index = data.index;
                     this.history.execute(command);
                     l_return = node;

@@ -1,6 +1,22 @@
 // English
 
 export default {
+    'Outline view': 'Outline',
+    'Map canvas': 'Canvas',
+    'Whole map': 'Whole map',
+    'Edit outline node': 'Edit node',
+    'Save outline node': 'Save',
+    'Outline node actions': 'Node actions',
+    'Focus outline branch': 'Focus on this branch',
+    'Delete outline branch': 'Delete node and descendants',
+    'Empty outline node': 'Empty node',
+    'Outline summary': 'Summary',
+    'Outline virtual branch': 'Virtual branch',
+    'Outline level': 'Level',
+    'Outline add child': 'Child node',
+    'Outline add sibling': 'Sibling',
+    'Collapse node': 'Collapse node',
+    'Expand node': 'Expand node',
     'Cancel': 'Cancel',
     'Save export': 'Save export',
     'Export folder': 'Export folder',

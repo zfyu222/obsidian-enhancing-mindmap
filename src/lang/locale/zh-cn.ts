@@ -1,6 +1,20 @@
 // 简体中文
 
 export default {
+    'Outline view': '大纲',
+    'Map canvas': '画布',
+    'Whole map': '整张导图',
+    'Edit outline node': '编辑节点',
+    'Save outline node': '保存',
+    'Outline node actions': '节点操作',
+    'Focus outline branch': '聚焦此分支',
+    'Delete outline branch': '删除节点及子节点',
+    'Empty outline node': '空节点',
+    'Outline summary': '概括',
+    'Outline virtual branch': '虚拟分支',
+    'Outline level': '层级',
+    'Outline add child': '子节点',
+    'Outline add sibling': '同级节点',
     'Cancel': '取消',
     'Save export': '保存导出文件',
     'Export folder': '保存文件夹',
