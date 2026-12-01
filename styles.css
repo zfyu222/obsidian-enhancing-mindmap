@@ -5,6 +5,19 @@
   padding: 0;
 }
 
+/* Obsidian places the phone navigation over the view in these modes. */
+.is-phone:is(.is-floating-nav, .auto-full-screen):not(.is-hidden-nav) .view-content.mm-view {
+  box-sizing: border-box;
+  padding-bottom: max(0px, var(--view-bottom-spacing, 0px));
+}
+
+.is-phone.is-floating-nav:not(.is-hidden-nav) .view-content.mm-view {
+  padding-bottom: max(0px, calc(
+    var(--navbar-height, 0px) + var(--navbar-bottom-offset, var(--safe-area-inset-bottom, 0px))
+    - var(--keyboard-height, 0px) + 4px
+  ));
+}
+
 .mm-outline-mode-active > .mm-toolbar,
 .mm-outline-mode-active > .mm-view-body > .mm-side-panel {
   display: none;

@@ -20,8 +20,18 @@ async function openFixture(browser, mobile) {
         :root{--background-primary:#fff;--background-secondary:#f3f4f8;--text-normal:#202331;--text-muted:#535969;
         --text-accent:#5044b7;--interactive-accent:#5e52c4;--text-on-accent:white;--background-modifier-border:#dedfe7;
         --background-modifier-border-focus:#a29ed5;--background-modifier-hover:#e8e8f1}
-        body{margin:0;font:16px system-ui}#host{height:100dvh;width:100vw}button{cursor:pointer}
-        </style><div class="view-content" id="host"></div>`);
+        body{margin:0;font:16px system-ui}button{cursor:pointer}
+        .fixture-app{height:100dvh;display:flex;flex-direction:column}
+        #host{flex:1;min-height:0}
+        .is-phone{--navbar-height:52px;--navbar-bottom-offset:18px;--safe-area-inset-bottom:12px;--keyboard-height:0px}
+        .is-phone:is(.is-floating-nav,.auto-full-screen){--view-bottom-spacing:calc(var(--safe-area-inset-bottom) - var(--keyboard-height) + var(--navbar-height))}
+        .mobile-navbar{display:none}
+        .is-phone .mobile-navbar{display:block;flex:0 0 var(--navbar-height);height:var(--navbar-height);background:#2e3038;z-index:5}
+        .is-phone:is(.is-floating-nav,.auto-full-screen) .mobile-navbar{position:fixed;bottom:0;left:0;right:0}
+        .is-floating-nav .mobile-navbar{margin:0 auto calc(var(--navbar-bottom-offset) - var(--keyboard-height) - 2px);width:82%;border-radius:28px}
+        .is-hidden-nav .mobile-navbar{transform:translateY(calc(var(--navbar-height) + var(--navbar-bottom-offset)));opacity:0}
+        </style><div class="fixture-app"><div class="view-content" id="host"></div><nav class="mobile-navbar"></nav></div>`);
+    if (mobile) await page.evaluate(() => { document.body.classList.add('is-mobile', 'is-phone', 'is-floating-nav'); });
     await page.addScriptTag({ content: `
         class Component {
             constructor() { this.children = new Set(); }
@@ -109,6 +119,46 @@ async function openFixture(browser, mobile) {
     return { page, errors };
 }
 
+async function checkNavbarClearance(page) {
+    const bar = page.locator('.mobile-navbar');
+    const tabs = page.locator('.mm-pages');
+    const footer = page.locator('.mm-outline-footer');
+    const padding = () => page.locator('#host').evaluate(el => parseFloat(getComputedStyle(el).paddingBottom));
+    const checkAboveBar = async control => {
+        const [target, native] = await Promise.all([control.boundingBox(), bar.boundingBox()]);
+        assert.ok(target.y + target.height <= native.y, 'The native navbar must not cover the plugin controls');
+    };
+    await checkAboveBar(tabs);
+    await checkAboveBar(footer);
+    assert.equal(await padding(), 74);
+
+    await page.evaluate(() => document.body.style.setProperty('--navbar-bottom-offset', '35px'));
+    assert.equal(await padding(), 91);
+    await checkAboveBar(tabs);
+    await page.evaluate(() => {
+        document.body.style.removeProperty('--navbar-bottom-offset');
+        document.body.classList.add('is-hidden-nav');
+    });
+    assert.equal(await padding(), 0);
+    await page.evaluate(() => {
+        document.body.classList.remove('is-hidden-nav');
+        document.body.style.setProperty('--keyboard-height', '280px');
+    });
+    assert.equal(await padding(), 0);
+    await page.evaluate(() => {
+        document.body.style.removeProperty('--keyboard-height');
+        document.body.classList.remove('is-floating-nav');
+    });
+    assert.equal(await padding(), 0);
+    await checkAboveBar(tabs);
+    await page.evaluate(() => document.body.classList.add('auto-full-screen'));
+    await checkAboveBar(tabs);
+    await page.evaluate(() => {
+        document.body.classList.remove('auto-full-screen');
+        document.body.classList.add('is-floating-nav');
+    });
+}
+
 (async () => {
     const browser = await chromium.launch({ headless: true, ...(process.argv[3] ? { channel: process.argv[3] } : {}) });
     try {
@@ -126,6 +176,7 @@ async function openFixture(browser, mobile) {
         assert.equal(await outline.getByText('概括', { exact: true }).count(), 1);
         assert.equal(await outline.getByText('虚拟分支', { exact: true }).count(), 1);
         assert.equal(await outline.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+        await checkNavbarClearance(page);
         const dir = path.join(repo, 'node_modules', '.cache', 'mindmap-tests');
         fs.mkdirSync(dir, { recursive: true });
         await select('想读的书');
@@ -202,6 +253,9 @@ async function openFixture(browser, mobile) {
         assert.ok((await names()).includes('摘录与笔记'));
         await controls('canvas').tap();
         assert.equal(await page.locator('.mm-viewport').isVisible(), true);
+        await page.getByRole('tab', { name: '收集箱' }).tap();
+        assert.deepEqual(await names(), ['待归档']);
+        await page.getByRole('tab', { name: '学习计划' }).tap();
         await page.locator('.mm-toolbar [data-action="outline"]').tap();
         await page.evaluate(() => view.setViewData(view.saved));
         assert.equal(await row('新标题').isVisible(), true);
@@ -217,10 +271,11 @@ async function openFixture(browser, mobile) {
 
         const desktop = await openFixture(browser, false);
         assert.equal(await desktop.page.locator('.mm-viewport').isVisible(), true);
+        assert.equal(await desktop.page.locator('#host').evaluate(el => getComputedStyle(el).paddingBottom), '0px');
         await desktop.page.locator('.mm-toolbar [data-action="outline"]').click();
         assert.equal(await desktop.page.locator('.mm-outline').isVisible(), true);
         assert.deepEqual(desktop.errors, []);
-        console.log('Touch outline: mode defaults, folds, focus, links, IME guard, child/sibling insertion, edit, history, page drafts and Markdown reload passed.');
+        console.log('Touch outline: native navbar clearance, outline/canvas tab taps, folds, focus, links, IME guard, node edits, history and Markdown reload passed.');
     } finally {
         await browser.close();
     }
