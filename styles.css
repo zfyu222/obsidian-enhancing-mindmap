@@ -376,6 +376,16 @@
   margin: 0;
 }
 
+.mm-node:not(.mm-edit-node) > .mm-node-content em {
+  font-style: italic;
+  color: var(--italic-color, var(--color-blue, #086ddd));
+}
+
+/* Keep explicit inline text colors when the theme leaves emphasis color unset. */
+.mm-node:not(.mm-edit-node) > .mm-node-content span[style*="color:"] em {
+  color: var(--italic-color, inherit);
+}
+
 .mm-node.mm-root .mm-node-content {
   font-size: 1.6em;
   padding: 14px 20px;

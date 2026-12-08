@@ -119,6 +119,37 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
             window.snapshot=()=>({selected:map.getSelectedNodes().map(n=>n.getId()),roots:map.getSelectedRoots().map(n=>n.getId()),children:map.root.children.map(n=>n.getId()),target:target.children.map(n=>n.getId()),scroll:[map.containerEL.scrollLeft,map.containerEL.scrollTop],undos:map.exec.history.undos.length});
         })();` });
         assert.deepEqual(errors, [], 'Harness initialization errors');
+        const emphasis = await page.evaluate(() => {
+            const host = document.createElement('div');
+            host.style.cssText = 'color: #334455; --italic-color: initial; --color-blue: #086ddd';
+            host.innerHTML = [
+                '<div class="mm-node mm-preset-node mm-preset-color" style="--mm-preset-color: #1e88e5">',
+                '<div class="mm-node-content"><p><em>Keys</em>.Add(<em>Entry</em>.Key); <strong>Bold</strong> ',
+                '<span style="font-size:16px;color:#a23322"><em>Colored</em></span></p></div>',
+                '</div><p><em>Outside</em></p>'
+            ].join('');
+            document.body.append(host);
+            const node = host.querySelector('.mm-node');
+            const sample = selector => [...host.querySelectorAll(selector)].map(element => {
+                const { color, fontStyle } = getComputedStyle(element);
+                return [color, fontStyle];
+            });
+            const fallback = sample('em, strong');
+            host.style.setProperty('--italic-color', '#12864c');
+            const themed = sample('.mm-node-content em');
+            host.style.removeProperty('--italic-color');
+            node.classList.add('mm-edit-node');
+            const editing = sample('.mm-node-content em:first-child')[0];
+            host.remove();
+            return { fallback, themed, editing };
+        });
+        assert.deepEqual(emphasis.fallback, [
+            ['rgb(8, 109, 221)', 'italic'], ['rgb(8, 109, 221)', 'italic'],
+            ['rgb(30, 136, 229)', 'normal'], ['rgb(162, 51, 34)', 'italic'], ['rgb(51, 68, 85)', 'italic']
+        ]);
+        assert.deepEqual(emphasis.themed, Array(3).fill(['rgb(18, 134, 76)', 'italic']));
+        assert.notEqual(emphasis.editing[0], 'rgb(8, 109, 221)');
+        console.log('Inline emphasis: blue fallback, theme color, explicit inline color and scope passed.');
         // Hover feedback is lighter than selection and never changes node geometry.
         for (const theme of ['theme-light', 'theme-dark']) {
             await page.evaluate(theme => {
