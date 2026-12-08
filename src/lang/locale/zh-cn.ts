@@ -83,6 +83,13 @@ export default {
     "Restore original node style": "恢复原始节点外观",
 
     "Border and fill": "边框与填充",
+    "Border, fill and connections": "边框、填充与连线",
+    "Border style": "边框线型",
+    "Parent connection": "父连线",
+    "Child connections": "子连线",
+    "Solid": "实线",
+    "Dashed": "虚线",
+    "Mixed line styles": "多种线型",
     "Node shape": "节点形状",
     "No border": "无边框",
     "Rectangle": "矩形",

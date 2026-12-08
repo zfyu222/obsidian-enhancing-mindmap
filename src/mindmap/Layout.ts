@@ -1,6 +1,7 @@
 import Node from './INode'
 import MindMap from './mindmap';
 import randomColor  from 'randomcolor';
+import { branchDashArray } from '../nodeStyles';
 
 export default class Layout {
     layoutName='mindmap';
@@ -539,21 +540,13 @@ export default class Layout {
 				}
 
 
-				if (level == rootLevel) {
-					var line1 = me.svgDom.path().stroke({
-						color: _stroke,
-						width: lineWidth + 1,
-						linecap: 'round',
-						linejoin: 'round'
-					}).fill('none');
-				} else {
-					var line1 = me.svgDom.path().stroke({
-						color: _stroke,
-						width: lineWidth,
-						linecap: 'round',
-						linejoin: 'round'
-					}).fill('none');
-				}
+				const line1 = me.svgDom.path().stroke({
+					color: _stroke,
+					width: level === rootLevel ? lineWidth + 1 : lineWidth,
+					linecap: 'round',
+					linejoin: 'round',
+					dasharray: branchDashArray(node.data.nodeStyle, child.data.nodeStyle)
+				}).fill('none');
 
 				if (lineWidth % 2 == 1) {
 					var x11 = parseInt(childPos.x+'') - 0.5;

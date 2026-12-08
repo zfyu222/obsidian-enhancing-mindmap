@@ -4,6 +4,7 @@ import { uuid } from '../MindMapView';
 import { SummaryData, summaryMarkdown } from './markdown';
 import { validateSummary } from './model';
 import { t } from '../lang/helpers';
+import { branchDashArray } from '../nodeStyles';
 
 export class SummaryTransaction {
     name: string; node: any; before: any; after: any;
@@ -179,7 +180,13 @@ export default class SummaryManager {
             const node=tree.node, box=node.getBox(); node.setPosition(side==='right'?x:x-box.width,y+(tree.height-box.height)/2);
             const total=tree.children.reduce((h:number,c:any)=>h+c.height,0)+Math.max(0,tree.children.length-1)*16;
             let cy=y+(tree.height-total)/2;
-            tree.children.forEach((child:any)=>{arrange(child,side==='right'?x+box.width+40:x-box.width-40,cy,side);cy+=child.height+16; const a=node.getBox(),b=child.node.getBox(); this.svg.path(`M ${side==='right'?a.x+a.width:a.x} ${a.y+a.height/2} L ${side==='right'?b.x:b.x+b.width} ${b.y+b.height/2}`).fill('none').stroke({color:'var(--text-muted)',width:1.5});});
+            tree.children.forEach((child: any) => {
+                arrange(child, side === 'right' ? x + box.width + 40 : x - box.width - 40, cy, side);
+                cy += child.height + 16;
+                const a = node.getBox(), b = child.node.getBox();
+                this.svg.path(`M ${side === 'right' ? a.x + a.width : a.x} ${a.y + a.height / 2} L ${side === 'right' ? b.x : b.x + b.width} ${b.y + b.height / 2}`)
+                    .fill('none').stroke({color: 'var(--text-muted)', width: 1.5, dasharray: branchDashArray(node.data.nodeStyle, child.node.data.nodeStyle)});
+            });
         };
         this.items.slice().sort((a,b)=>a.memberIds.length-b.memberIds.length).forEach(item=>{
             const members=item.memberIds.map((id:string)=>this.map.getNodeById(id));

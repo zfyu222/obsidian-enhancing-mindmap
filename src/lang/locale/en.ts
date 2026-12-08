@@ -79,6 +79,13 @@ export default {
     "Restore original node style": "Restore original node style",
 
     "Border and fill": "Border and fill",
+    "Border, fill and connections": "Border, fill and connections",
+    "Border style": "Border style",
+    "Parent connection": "Parent connection",
+    "Child connections": "Child connections",
+    "Solid": "Solid",
+    "Dashed": "Dashed",
+    "Mixed line styles": "Mixed line styles",
     "Node shape": "Node shape",
     "No border": "No border",
     "Rectangle": "Rectangle",

@@ -21,6 +21,7 @@ names.push('PageTabs');
 names.push('keywordMatches','keywordSpans','keywordTextColor','KeywordHighlighter');
 names.push('ViewHistory');
 names.push('normalizeViewHistoryOptions','renderViewHistorySettings');
+names.push('branchDashArray');
 const code = names.map(name => { assert.ok(definitions.has(name), name); return definitions.get(name); }).join('\n');
 (async () => {
     const browser = await chromium.launch({ headless: true, ...(process.argv[3] ? { channel: process.argv[3] } : {}) });
@@ -601,6 +602,54 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
             testMap.setSelectedNodes([testMap.root,testMap.summaries.items[0].root]);
             window.beforeStyleUndos=testMap.exec.history.undos.length;
         });
+        await page.addScriptTag({path: require.resolve('svg.js/dist/svg.js')});
+        await page.evaluate(() => {
+            const svgHost = document.createElement('div');
+            testMap.appEl.append(svgHost);
+            const svg = SVG(svgHost).size(0, 0);
+            const layout = Object.assign(Object.create(Layout.prototype), {
+                root: testMap.root, levelDis: 40, lineWidth: 2, colors: [], svgDom: svg.group()
+            });
+            const refresh = testMap.refresh;
+            const previousSummaryGroup = testMap.summaries.svg;
+            const summaryGroup = testMap.summaries.svg = svg.group();
+            testMap.refresh = () => { refresh(); layout.createLink(); };
+            window.restoreLineTest = () => {
+                testMap.refresh = refresh;
+                testMap.summaries.svg = previousSummaryGroup;
+                svgHost.remove();
+                refresh();
+            };
+            window.rootLinePatterns = () => [...layout.svgDom.node.querySelectorAll('path[stroke-width="3"]')]
+                .map(path => getComputedStyle(path).strokeDasharray);
+            window.summaryLinePatterns = () => [...summaryGroup.node.querySelectorAll('path:not(.mm-summary-bracket)')]
+                .map(path => getComputedStyle(path).strokeDasharray);
+            testMap.refresh();
+        });
+        const boxControls = page.locator('.mm-side-panel .mm-box-controls');
+        await boxControls.getByText('Border, fill and connections', {exact: true}).click();
+        const solidLines = await page.evaluate(() => rootLinePatterns());
+        assert.ok(solidLines.length >= 2 && solidLines.every(pattern => pattern === 'none'));
+        await boxControls.getByLabel('Node shape').selectOption('rounded');
+        await boxControls.getByLabel('Border style').selectOption('dashed');
+        assert.equal(await page.evaluate(() => getComputedStyle(testMap.root.contentEl).borderTopStyle), 'dashed');
+        await boxControls.getByLabel('Child connections').selectOption('dashed');
+        assert.equal(await page.evaluate(() => rootLinePatterns().every(pattern => pattern === '6px, 4px')), true);
+        assert.ok((await page.evaluate(() => summaryLinePatterns())).includes('6px, 4px'));
+        await page.evaluate(() => testMap.setSelectedNodes([testMap.root.children[0]]));
+        await boxControls.getByLabel('Parent connection').selectOption('solid');
+        assert.deepEqual(await page.evaluate(() => rootLinePatterns()), ['none', ...solidLines.slice(1).map(() => '6px, 4px')]);
+        await page.keyboard.press('Control+z');
+        assert.equal(await page.evaluate(() => rootLinePatterns()[0]), '6px, 4px');
+        await page.keyboard.press('Control+y');
+        assert.equal(await page.evaluate(() => rootLinePatterns()[0]), 'none');
+        await page.evaluate(() => {
+            for (let i = 0; i < 4; i++) testMap.undo();
+            testMap.setSelectedNodes([testMap.root, testMap.summaries.items[0].root]);
+            restoreLineTest();
+        });
+        await boxControls.getByText('Border, fill and connections', {exact: true}).click();
+        console.log('Node line styles: inspector, computed border and SVG dashes, summary branches, endpoint precedence and undo/redo passed.');
         // Width and code-wrap inspector controls apply to ordinary and summary nodes together.
         // Harness translations return keys unchanged.
         const widthControl=page.locator('.mm-panel-width input[type=number]');

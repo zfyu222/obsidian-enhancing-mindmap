@@ -196,6 +196,43 @@ test('box validation rejects unsafe CSS and unsupported geometry while old nodes
     assert.equal(n.containEl.classList.contains('mm-box-border'),false);
 });
 
+test('branch line overrides are optional, favor the child endpoint and survive Markdown and clipboard', () => {
+    const map = mapFixture();
+    const parent = node('Parent', map.root), child = node('Child', parent);
+    const sibling = node('Sibling', parent);
+    const dash = (node) => styles.branchDashArray(parent.data.nodeStyle, node.data.nodeStyle);
+    assert.equal(dash(child), undefined);
+
+    map.selectedNodes = [parent];
+    map.applyLocalNodeStyle({shape: 'rounded', borderStyle: 'dashed', childLineStyle: 'dashed'});
+    assert.equal(parent.containEl.style.getPropertyValue('--mm-preset-border-style'), 'dashed');
+    assert.equal(dash(child), '6 4');
+
+    map.selectedNodes = [child];
+    map.applyLocalNodeStyle({parentLineStyle: 'solid'});
+    assert.equal(dash(child), undefined);
+    assert.equal(dash(sibling), '6 4');
+    map.exec.history.undo();
+    assert.equal(dash(child), '6 4');
+    map.exec.history.redo();
+    assert.equal(dash(child), undefined);
+
+    const parsed = View.prototype.mdToData.call({}, map.getMarkdown()).children[0];
+    const copied = clipboard.parseSubtree(clipboard.serializeForest([parent]), () => 'line-' + ++serial);
+    for (const [savedParent, savedChild, savedSibling] of [[parsed, ...parsed.children], copied]) {
+        assert.equal(savedParent.nodeStyle.borderStyle, 'dashed');
+        assert.equal(savedParent.nodeStyle.childLineStyle, 'dashed');
+        assert.equal(savedChild.nodeStyle.parentLineStyle, 'solid');
+        assert.equal(savedSibling.nodeStyle, undefined);
+    }
+    map.applyLocalNodeStyle({parentLineStyle: undefined});
+    assert.equal(dash(child), '6 4');
+    assert.equal(child.data.nodeStyle, undefined);
+    assert.equal(styles.normalizeNodeStyle({borderStyle: 'url(x)', parentLineStyle: 'dotted', childLineStyle: true}), undefined);
+    const presets = styles.normalizePresets([{name: 'Dashed border', ...styles.snapshotNodeStyle(parent, [])}]);
+    assert.equal(presets[0].borderStyle, 'dashed');
+});
+
 
 test('default box style falls back per property, preserves explicit resets, and never serializes inherited values',()=>{
     const map=mapFixture(),a=node('Default node',map.root);delete a.data.stylePreset;

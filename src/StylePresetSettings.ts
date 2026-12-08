@@ -37,9 +37,9 @@ export function renderPresetColorPicker(host: HTMLElement, initial: string | und
 }
 
 /** A compact shared editor for node-wide box styling. */
-export function renderNodeBoxControls(host: HTMLElement, onChange: (patch: any) => void) {
+export function renderNodeBoxControls(host: HTMLElement, onChange: (patch: any) => void, connections = false) {
     const element = document.createElement('details'); element.className = 'mm-box-controls'; host.appendChild(element);
-    const heading = document.createElement('summary'); heading.textContent = t('Border and fill'); element.appendChild(heading);
+    const heading = document.createElement('summary'); heading.textContent = t(connections ? 'Border, fill and connections' : 'Border and fill'); element.appendChild(heading);
     const row = (label: string) => { const el = document.createElement('label'); el.className = 'mm-box-row'; el.textContent = t(label as any); element.appendChild(el); return el; };
     const shape = document.createElement('select'); shape.setAttribute('aria-label', t('Node shape'));
     for (const [value,label] of [['none','No border'],['rectangle','Rectangle'],['rounded','Rounded rectangle'],['pill','Pill']]) {
@@ -49,6 +49,23 @@ export function renderNodeBoxControls(host: HTMLElement, onChange: (patch: any) 
     const width = document.createElement('select'); width.setAttribute('aria-label', t('Border thickness'));
     for (const value of [1,2,3,4]) { const option = document.createElement('option'); option.value = String(value); option.textContent = value + ' px'; width.appendChild(option); }
     row('Border thickness').appendChild(width); width.addEventListener('change', () => onChange({borderWidth:Number(width.value)}));
+    const patterns: [string, string][] = [['borderStyle', 'Border style']];
+    if (connections) patterns.push(['parentLineStyle', 'Parent connection'], ['childLineStyle', 'Child connections']);
+    const lineControls = patterns.map(([key, label]) => {
+        const select = document.createElement('select');
+        select.setAttribute('aria-label', t(label as any));
+        for (const [value, text] of [['', 'Default'], ['solid', 'Solid'], ['dashed', 'Dashed'], ['mixed', 'Mixed line styles']]) {
+            const option = document.createElement('option');
+            option.value = value;
+            option.textContent = t(text as any);
+            option.disabled = value === 'mixed';
+            option.hidden = option.disabled;
+            select.appendChild(option);
+        }
+        select.addEventListener('change', () => onChange({[key]: select.value || undefined}));
+        row(label).appendChild(select);
+        return {key, select};
+    });
     const colors: Record<string, {picker: HTMLInputElement; reset: HTMLButtonElement}> = {};
     for (const [key,label,resetLabel] of [['borderColor','Border color','Follow theme'],['backgroundColor','Fill color','Transparent']]) {
         const field = row(label), picker = document.createElement('input'); picker.type = 'color'; picker.setAttribute('aria-label',t(label as any));
@@ -59,6 +76,10 @@ export function renderNodeBoxControls(host: HTMLElement, onChange: (patch: any) 
     return {element, setValue(value: any, disabled = false) {
         shape.value = value.shape || 'none'; width.value = String(value.borderWidth || 1);
         shape.disabled = disabled; width.disabled = disabled;
+        for (const {key, select} of lineControls) {
+            select.value = value[key] || '';
+            select.disabled = disabled;
+        }
         for (const key of Object.keys(colors)) { const {picker,reset} = colors[key]; picker.value = value[key] || (key === 'borderColor' ? '#333333' : '#ffffff'); picker.disabled = disabled; reset.disabled = disabled; reset.setAttribute('aria-pressed', String(!value[key])); }
     }};
 }
@@ -137,7 +158,7 @@ export function renderStylePresetSettings(host: HTMLElement, plugin: any) {
             const name = field(t('Preset name'), 'text', preset.name); name.maxLength = 80;
             let presetColor = preset.color;
             const color = renderPresetColorPicker(form, preset.color === undefined ? plugin.settings.defaultNodeStyle?.color : preset.color, () => { presetColor = color.value; updatePreview(); save.textContent = t('Save preset'); });
-            let boxDraft = {shape: preset.shape, borderColor: preset.borderColor, borderWidth: preset.borderWidth, backgroundColor: preset.backgroundColor};
+            let boxDraft = {shape: preset.shape, borderColor: preset.borderColor, borderStyle: preset.borderStyle, borderWidth: preset.borderWidth, backgroundColor: preset.backgroundColor};
             const box = renderNodeBoxControls(form, patch => { boxDraft = {...boxDraft, ...patch}; updatePreview(); save.textContent = t('Save preset'); });
             box.setValue(boxDraft);
             const size = field(t('Preset font size'), 'number', preset.fontSize?.toString() || ''); size.min = '8'; size.max = '72';

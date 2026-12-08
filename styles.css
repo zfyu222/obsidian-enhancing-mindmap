@@ -695,7 +695,7 @@
 
 .mm-node.mm-box-shape > .mm-node-content { border: 0; border-radius: var(--mm-preset-radius); }
 .mm-node.mm-box-border > .mm-node-content {
-  border: var(--mm-preset-border-width) solid var(--mm-preset-border-color);
+  border: var(--mm-preset-border-width) var(--mm-preset-border-style, solid) var(--mm-preset-border-color);
   padding: 6px 12px;
 }
 .mm-node.mm-box-fill > .mm-node-content { background: var(--mm-preset-background); }

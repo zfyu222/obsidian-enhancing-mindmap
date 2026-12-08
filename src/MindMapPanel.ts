@@ -1,5 +1,5 @@
 import MindMap from './mindmap/mindmap';
-import { findPreset, effectiveNodeStyle, validPresetName, snapshotNodeStyle } from './nodeStyles';
+import { findPreset, effectiveNodeStyle, validPresetName, snapshotNodeStyle, LocalNodeStyle } from './nodeStyles';
 import { renderPresetColorPicker, renderNodeBoxControls } from './StylePresetSettings';
 import { editorSelection, applyEditorStyle } from './mindmap/text-format';
 import { t } from './lang/helpers';
@@ -70,7 +70,8 @@ export default class MindMapPanel {
         this.box = renderNodeBoxControls(section, patch => {
             if (this.pending || this.textSelection || map.isComposing || !map.getSelectedNodes().length) return;
             this.cancelFontSize(); map.applyLocalNodeStyle(patch); this.update();
-        });
+            if ('borderStyle' in patch || 'parentLineStyle' in patch || 'childLineStyle' in patch) map.focusAfterHistory();
+        }, true);
         this.widthControls = document.createElement('div'); this.widthControls.className = 'mm-panel-width'; section.appendChild(this.widthControls);
         const widthLabel = document.createElement('label'); widthLabel.textContent = t('Node width'); this.widthControls.appendChild(widthLabel);
         this.nodeWidth = document.createElement('input'); this.nodeWidth.type = 'number'; this.nodeWidth.min = '80'; this.nodeWidth.max = '4000'; this.nodeWidth.step = '1';
@@ -282,7 +283,14 @@ export default class MindMapPanel {
         this.codeWrap.checked = common('codeWrap') !== false;
         this.codeWrap.indeterminate = styles.some(s => s.codeWrap === false) && styles.some(s => s.codeWrap !== false);
         this.box.element.hidden = textMode;
-        this.box.setValue({shape: common('shape'), borderColor: common('borderColor'), borderWidth: common('borderWidth'), backgroundColor: common('backgroundColor')}, disabled || textMode);
+        const localLineStyle = (key: 'borderStyle' | 'parentLineStyle' | 'childLineStyle') => {
+            const value = (nodes[0]?.data.nodeStyle as LocalNodeStyle | undefined)?.[key];
+            return nodes.every(node => node.data.nodeStyle?.[key] === value) ? value : 'mixed';
+        };
+        this.box.setValue({
+            shape: common('shape'), borderColor: common('borderColor'), borderWidth: common('borderWidth'), backgroundColor: common('backgroundColor'),
+            borderStyle: localLineStyle('borderStyle'), parentLineStyle: localLineStyle('parentLineStyle'), childLineStyle: localLineStyle('childLineStyle')
+        }, disabled || textMode);
         const sizes = nodes.map((node, index) => {
             const explicit = styles[index].fontSize;
             if (typeof explicit === 'number') return explicit;

@@ -1,7 +1,10 @@
+export type NodeLineStyle = "solid" | "dashed";
+
 /** Shared preset definitions; notes store names, never a snapshot of these values. */
 export interface NodeStylePreset {
     shape?: "none" | "rectangle" | "rounded" | "pill";
     borderColor?: string;
+    borderStyle?: NodeLineStyle;
     borderWidth?: number;
     backgroundColor?: string;
     name: string;
@@ -39,30 +42,50 @@ export function renamePreset(presets: NodeStylePreset[], preset: NodeStylePreset
     }
     return true;
 }
-export interface LocalNodeStyle extends Pick<NodeStylePreset, "shape" | "borderColor" | "borderWidth" | "backgroundColor"> { width?: number | null; codeWrap?: boolean; color?: string; fontSize?: number | null; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean }
+export interface LocalNodeStyle extends Pick<NodeStylePreset, "shape" | "borderColor" | "borderStyle" | "borderWidth" | "backgroundColor"> {
+    parentLineStyle?: NodeLineStyle;
+    childLineStyle?: NodeLineStyle;
+    width?: number | null;
+    codeWrap?: boolean;
+    color?: string;
+    fontSize?: number | null;
+    bold?: boolean;
+    italic?: boolean;
+    underline?: boolean;
+    strike?: boolean;
+}
 /** Keep box properties optional so older notes retain their appearance. */
 export function normalizeNodeBoxStyle(value: any) {
-    const result: Pick<NodeStylePreset, 'shape' | 'borderColor' | 'borderWidth' | 'backgroundColor'> = {};
+    const result: Pick<NodeStylePreset, 'shape' | 'borderColor' | 'borderStyle' | 'borderWidth' | 'backgroundColor'> = {};
     if (!value || typeof value !== 'object') return result;
     if (['none','rectangle','rounded','pill'].includes(value.shape)) result.shape = value.shape;
     for (const key of ['borderColor','backgroundColor'] as const) {
         if (value[key] === '' || /^#[0-9a-f]{6}$/i.test(value[key] || '')) result[key] = value[key];
     }
     if (Number.isInteger(value.borderWidth) && value.borderWidth >= 1 && value.borderWidth <= 4) result.borderWidth = value.borderWidth;
+    if (value.borderStyle === 'solid' || value.borderStyle === 'dashed') result.borderStyle = value.borderStyle;
     return result;
 }
 export function normalizeNodeStyle(value: any): LocalNodeStyle | undefined {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-    const result: any = {...normalizeNodeBoxStyle(value)};
+    const result: LocalNodeStyle = {...normalizeNodeBoxStyle(value)};
+    for (const key of ['parentLineStyle', 'childLineStyle'] as const) {
+        if (value[key] === 'solid' || value[key] === 'dashed') result[key] = value[key];
+    }
     if (value.width === null || (Number.isInteger(value.width) && value.width >= 80 && value.width <= 4000)) result.width = value.width;
     if (typeof value.codeWrap === 'boolean') result.codeWrap = value.codeWrap;
     if (value.color === '' || /^#[0-9a-f]{6}$/i.test(value.color || '')) result.color = value.color;
     if (value.fontSize === null || (Number.isFinite(value.fontSize) && value.fontSize >= 8 && value.fontSize <= 72)) result.fontSize = value.fontSize;
-    for (const key of ['bold','italic','underline','strike']) if (typeof value[key] === 'boolean') result[key] = value[key];
+    for (const key of ['bold','italic','underline','strike'] as const) if (typeof value[key] === 'boolean') result[key] = value[key];
     return Object.keys(result).length ? result : undefined;
 }
 export function effectiveNodeStyle(node: any, presets: NodeStylePreset[], defaults?: LocalNodeStyle) {
     return {...normalizeNodeStyle(defaults), ...normalizeNodeStyle(findPreset(presets, node.data.stylePreset)), ...normalizeNodeStyle(node.data.nodeStyle)};
+}
+
+/** A child can override the style its parent applies to all outgoing branches. */
+export function branchDashArray(parent?: LocalNodeStyle, child?: LocalNodeStyle): string | undefined {
+    return (child?.parentLineStyle ?? parent?.childLineStyle) === 'dashed' ? '6 4' : undefined;
 }
 /** Snapshot node-wide properties only; inline text markup and preset aliases are excluded. */
 export function snapshotNodeStyle(node: any, presets: NodeStylePreset[], defaults?: LocalNodeStyle) {
@@ -97,7 +120,7 @@ export function applyNodeStyle(node: any, presets: NodeStylePreset[], defaults?:
     const fallback = normalizeNodeStyle(defaults) || {};
     const preset = base || normalizeNodeStyle(node.data.nodeStyle) || Object.keys(fallback).length ? effectiveNodeStyle(node, presets, fallback) : undefined;
     const style = node.containEl.style;
-    for (const key of ['color','font-size','weight','italic','decoration','border-color','border-width','radius','background']) style.removeProperty('--mm-preset-' + key);
+    for (const key of ['color','font-size','weight','italic','decoration','border-color','border-style','border-width','radius','background']) style.removeProperty('--mm-preset-' + key);
     node.containEl.classList.toggle('mm-preset-node', !!preset);
     node.containEl.classList.toggle('mm-preset-color', !!preset?.color);
     node.containEl.classList.toggle('mm-preset-size', !!preset?.fontSize);
@@ -106,6 +129,7 @@ export function applyNodeStyle(node: any, presets: NodeStylePreset[], defaults?:
     node.containEl.classList.toggle('mm-box-fill', preset?.backgroundColor !== undefined);
     if (preset) {
         style.setProperty('--mm-preset-border-color', preset.borderColor || 'var(--text-normal, currentColor)');
+        if (preset.borderStyle) style.setProperty('--mm-preset-border-style', preset.borderStyle);
         style.setProperty('--mm-preset-border-width', (preset.borderWidth || 1) + 'px');
         style.setProperty('--mm-preset-radius', preset.shape === 'pill' ? '999px' : preset.shape === 'rounded' ? '8px' : '0px');
         style.setProperty('--mm-preset-background', preset.backgroundColor || 'transparent');
