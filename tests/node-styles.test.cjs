@@ -16,7 +16,8 @@ const Layout = load('src/mindmap/Layout.ts').default;
 const styleCommands = load('src/mindmap/StyleNodes.ts', {'./Cmds':commands});
 const StyleNodes = styleCommands.default;
 const History = load('src/mindmap/History.ts').default;
-const MindMap = load('src/mindmap/mindmap.ts', {'../pages/serialize':require('./pages-serialize.cjs'),'./StyleNodes':styleCommands}).default;
+const MindMap = load('src/mindmap/mindmap.ts', {'../pages/serialize':require('./pages-serialize.cjs'),'./StyleNodes':styleCommands,
+    './style-clipboard':load('src/mindmap/style-clipboard.ts')}).default;
 const parser = require('../src/markmapLib/markmap-lib/dist/browser/index.js');
 const View = load('src/MindMapView.ts', {obsidian:{TextFileView:class{}},'./markmapLib/markmap-lib':parser,'./summary/markdown':markdown}).MindMapView;
 const Plugin = load('src/main.ts', {obsidian:{Plugin:class{}},'./MindMapView':{mindmapViewType:'mindmapView'},
@@ -136,6 +137,35 @@ test('local node styles override a shared preset without changing it and undo in
     map.exec.history.undo();assert.equal(a.data.nodeStyle.fontSize,15);
     map.applyStylePreset('重点');assert.equal(a.data.nodeStyle,undefined);
     map.exec.history.undo();assert.equal(a.data.nodeStyle.color,'#43a047');
+});
+test('node style clipboard transfers all node settings across maps while preserving identity and content',()=>{
+    const sourceMap=mapFixture(), destination=mapFixture();
+    const from=node('Source',sourceMap.root), to=node('Target',destination.root,'Other');
+    const other=node('Other target',destination.root), child=node('Child',to);
+    const id=to.getId();
+    const style={fontSize:23,shape:'pill',borderStyle:'dashed',parentLineStyle:'dashed',childLineStyle:'solid',width:420,codeWrap:false};
+    from.data.nodeStyle=style;
+    to.data.nodeStyle={color:'#123456'};
+    assert.equal(sourceMap.copyNodeStyle(from),true);
+    style.width=800;
+    destination.pasteNodeStyle([to,other]);
+    assert.equal(destination.exec.history.undos.length,1);
+    assert.equal(to.data.stylePreset,'重点');
+    assert.equal(to.data.nodeStyle.width,420);
+    assert.equal(other.data.nodeStyle.codeWrap,false);
+    assert.equal(to.data.nodeStyle.parentLineStyle,'dashed');
+    assert.equal(to.data.nodeStyle.childLineStyle,'solid');
+    assert.equal(to.getId(),id);
+    assert.equal(to.data.text,'Target');
+    assert.deepEqual(to.children,[child]);
+    destination.pasteNodeStyle([to,other]);
+    assert.equal(destination.exec.history.undos.length,1);
+    destination.exec.history.undo();
+    assert.equal(to.data.stylePreset,'Other');
+    assert.equal(to.data.nodeStyle.color,'#123456');
+    assert.equal(other.data.nodeStyle,undefined);
+    destination.exec.history.redo();
+    assert.equal(to.data.nodeStyle.width,420);
 });
 test('standalone local styles and summary local styles persist without any preset name',()=>{
     const map=mapFixture(),a=node('A',map.root);delete a.data.stylePreset;

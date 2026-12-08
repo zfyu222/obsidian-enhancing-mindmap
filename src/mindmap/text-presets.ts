@@ -17,13 +17,18 @@ export interface TextPreset extends TextStyle {
 interface InlineWrapper {
     open: string;
     close: string;
-    style: TextStyle;
+    style: TextStyle & {highlight?: true};
     css?: string;
     reference?: string;
 }
 
+export interface InlineTextStyle {
+    wrappers: {open: string; close: string}[];
+}
+
 const textStyleKeys = ['color', 'fontSize', 'bold', 'italic', 'underline', 'strike'] as const;
 const textPresetSpanPattern = '<span(?:\\s[^<>]*)?>|<\\/span>';
+const textStyleBoundaryPattern = textPresetSpanPattern + '|<\\/?u>';
 const textEmphasisMarkers = [
     ['***', '***', {bold: true, italic: true}],
     ['___', '___', {bold: true, italic: true}],
@@ -32,7 +37,8 @@ const textEmphasisMarkers = [
     ['*', '*', {italic: true}],
     ['_', '_', {italic: true}],
     ['<u>', '</u>', {underline: true}],
-    ['~~', '~~', {strike: true}]
+    ['~~', '~~', {strike: true}],
+    ['==', '==', {highlight: true}]
 ] as const;
 
 export function normalizeTextStyle(value: TextStyle): TextStyle {
@@ -122,25 +128,25 @@ function unwrapTextSelection(text: string, start: number, end: number, presets: 
     return {before, content, after, wrappers: [...outer, ...inner]};
 }
 
-function containingSpanStyle(text: string, start: number, end: number, presets: readonly TextPreset[]): TextStyle {
+function containingTextSpans(text: string, start: number, end: number, presets: readonly TextPreset[]) {
     const tags = new RegExp(textPresetSpanPattern, 'ig');
-    const stack: {end: number; style?: TextStyle}[] = [];
-    let style: TextStyle = {};
+    const stack: {end: number; wrapper?: InlineWrapper}[] = [], wrappers: InlineWrapper[] = [];
     let match: RegExpExecArray | null;
     while ((match = tags.exec(text))) {
-        if (match[0][1] !== '/') stack.push({end: tags.lastIndex, style: readSpanWrapper(match[0], presets)?.style});
+        if (match[0][1] !== '/') stack.push({end: tags.lastIndex, wrapper: readSpanWrapper(match[0], presets)});
         else {
             const open = stack.pop();
-            if (open?.style && open.end <= start && match.index >= end) style = {...open.style, ...style};
+            if (open?.wrapper && open.end <= start && match.index >= end) wrappers.unshift(open.wrapper);
         }
     }
-    return style;
+    return wrappers;
 }
 
 /** Read the inline attributes shared by the selected text. */
 export function readTextStyle(text: string, start: number, end: number, presets: readonly TextPreset[] = []): TextStyle {
     const {wrappers} = unwrapTextSelection(text, start, end, presets);
-    return Object.assign(containingSpanStyle(text, start, end, presets), ...wrappers.map(wrapper => wrapper.style));
+    return normalizeTextStyle(Object.assign({}, ...containingTextSpans(text, start, end, presets).map(wrapper => wrapper.style),
+        ...wrappers.map(wrapper => wrapper.style)));
 }
 
 function remainingWrapper(wrapper: InlineWrapper, preset: TextPreset, presets: readonly TextPreset[]) {
@@ -154,6 +160,7 @@ function remainingWrapper(wrapper: InlineWrapper, preset: TextPreset, presets: r
             !(preset.fontSize && /^\s*font-size\s*:/i.test(part))).join(';');
         return css.trim() ? {...wrapper, open: '<span style="' + css + '">'} : undefined;
     }
+    if (wrapper.style.highlight) return wrapper;
     const remaining = textStyleKeys.filter(key => wrapper.style[key] && !preset[key]);
     if (!remaining.length) return undefined;
     if (wrapper.style.bold && wrapper.style.italic && remaining.length === 1) {
@@ -163,23 +170,26 @@ function remainingWrapper(wrapper: InlineWrapper, preset: TextPreset, presets: r
     return wrapper;
 }
 
-/** Store a reference and absorb equivalent formatting on the exact range. */
-export function formatTextPreset(text: string, start: number, end: number, preset: TextPreset, presets: readonly TextPreset[] = []) {
-    if (start < 0 || start >= end || end > text.length || !validPresetName(preset.name)) return null;
-    const tags = new RegExp(textPresetSpanPattern, 'ig');
+function styleSelection(text: string, start: number, end: number, presets: readonly TextPreset[]) {
+    if (start < 0 || start >= end || end > text.length) return null;
+    const tags = new RegExp(textStyleBoundaryPattern, 'ig');
     let tag: RegExpExecArray | null;
     while ((tag = tags.exec(text))) {
         const from = tag.index, to = tags.lastIndex;
         if ((from < start && start < to) || (from < end && end < to)) return null;
     }
-    const {before, content, after, wrappers} = unwrapTextSelection(text, start, end, presets);
-    if (!content) return null;
-    const retained = wrappers.map(wrapper => remainingWrapper(wrapper, preset, presets)).filter((wrapper): wrapper is InlineWrapper => !!wrapper);
+    const parts = unwrapTextSelection(text, start, end, presets);
+    return parts.content ? parts : null;
+}
+
+function wrapStyledSelection({before, content, after}: ReturnType<typeof unwrapTextSelection>,
+    retained: {open: string; close: string}[], applied: {open: string; close: string}[]) {
     const prefix = before + retained.map(wrapper => wrapper.open).join('');
     const suffix = retained.slice().reverse().map(wrapper => wrapper.close).join('') + after;
-    const open = referenceTag(preset.name), close = '</span>';
+    const open = applied.map(wrapper => wrapper.open).join('');
+    const close = applied.slice().reverse().map(wrapper => wrapper.close).join('');
     // Keep HTML balanced even when the selection crosses an existing span boundary.
-    const segments = content.split(new RegExp('(' + textPresetSpanPattern + '|\\n[ \\t]*\\n+)', 'i'));
+    const segments = content.split(new RegExp('(' + textStyleBoundaryPattern + '|\\n[ \\t]*\\n+)', 'i'));
     let middle = '', first = -1, last = -1;
     segments.forEach((segment, index) => {
         if (index % 2 || !segment.trim()) { middle += segment; return; }
@@ -191,6 +201,62 @@ export function formatTextPreset(text: string, start: number, end: number, prese
         middle += leading + open + segment.trim() + close + trailing;
     });
     return first < 0 ? null : {text: prefix + middle + suffix, start: first, end: last};
+}
+
+/** Store a reference and absorb equivalent formatting on the exact range. */
+export function formatTextPreset(text: string, start: number, end: number, preset: TextPreset, presets: readonly TextPreset[] = []) {
+    if (!validPresetName(preset.name)) return null;
+    const selection = styleSelection(text, start, end, presets);
+    if (!selection) return null;
+    const retained = selection.wrappers.map(wrapper => remainingWrapper(wrapper, preset, presets))
+        .filter((wrapper): wrapper is InlineWrapper => !!wrapper);
+    return wrapStyledSelection(selection, retained, [{open: referenceTag(preset.name), close: '</span>'}]);
+}
+
+function enclosingTextEmphasis(text: string, start: number, end: number) {
+    const enclosing: {index: number; open: string; close: string}[] = [];
+    for (const [open, close] of textEmphasisMarkers) {
+        const left = text.lastIndexOf(open, start - open.length), right = text.indexOf(close, end);
+        if (left < 0 || right < 0 || left + open.length > start) continue;
+        const body = text.slice(left + open.length, right);
+        const slashes = /\\+$/.exec(text.slice(0, left))?.[0].length || 0;
+        if (!body.trim() || /^\s|\s$|\n\s*\n/.test(body) || body.includes(close) || slashes % 2) continue;
+        if (open === close && (text[left - 1] === open[0] || text[right + close.length] === close[0] ||
+            (open[0] === '_' && (/[\w]/.test(text[left - 1] || '') || /[\w]/.test(text[right + close.length] || ''))))) continue;
+        enclosing.push({index: left, open, close});
+    }
+    return enclosing.sort((a, b) => a.index - b.index);
+}
+
+/** Capture only supported style wrappers, without putting the source text on the clipboard. */
+export function copyInlineTextStyle(text: string, start: number, end: number): InlineTextStyle | null {
+    const selection = styleSelection(text, start, end, []);
+    if (!selection) return null;
+    const from = selection.before.length, to = text.length - selection.after.length;
+    const wrappers = [...containingTextSpans(text, from, to, []), ...enclosingTextEmphasis(text, from, to), ...selection.wrappers];
+    const copied: InlineTextStyle['wrappers'] = [];
+    for (const wrapper of wrappers) {
+        if (!('css' in wrapper) || !wrapper.css) {
+            copied.push({open: wrapper.open, close: wrapper.close});
+            continue;
+        }
+        const {color, fontSize} = wrapper.style;
+        const css = [color && 'color:' + color, fontSize && 'font-size:' + fontSize + 'px'].filter(Boolean).join(';');
+        if (css) copied.push({open: '<span style="' + css + '">', close: '</span>'});
+    }
+    return {wrappers: copied};
+}
+
+export function pasteInlineTextStyle(text: string, start: number, end: number, style: InlineTextStyle) {
+    const selection = styleSelection(text, start, end, []);
+    if (!selection) return null;
+    // Keep unrelated CSS declarations on the target, such as a hand-written background.
+    const retained: InlineTextStyle['wrappers'] = [];
+    for (const wrapper of selection.wrappers) {
+        const css = wrapper.css?.split(';').filter(part => !/^\s*(color|font-size)\s*:/i.test(part)).join(';').trim();
+        if (css) retained.push({open: '<span style="' + css + '">', close: wrapper.close});
+    }
+    return wrapStyledSelection(selection, retained, style.wrappers);
 }
 
 /** Render references using settings, leaving the stored Markdown untouched. */

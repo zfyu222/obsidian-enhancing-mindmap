@@ -9,7 +9,7 @@ fs.mkdirSync(screenshotDir, { recursive: true });
 const source = ts.createSourceFile('main.js', fs.readFileSync(`${repo}/main.js`, 'utf8'), ts.ScriptTarget.Latest, true);
 const definitions = new Map();
 function visit(node) {
-    if (ts.isVariableDeclaration(node) && ['START','END','PAGE_PREFIX','PAGE_PATTERN','ID_PATTERN','MAX_NAME','textStyleKeys','textEmphasisMarkers','textPresetSpanPattern'].includes(node.name.getText(source))) definitions.set(node.name.getText(source), 'const ' + node.getText(source) + ';');
+    if (ts.isVariableDeclaration(node) && ['START','END','PAGE_PREFIX','PAGE_PATTERN','ID_PATTERN','MAX_NAME','textStyleKeys','textEmphasisMarkers','textPresetSpanPattern','textStyleBoundaryPattern','styleClipboard'].includes(node.name.getText(source))) definitions.set(node.name.getText(source), 'const ' + node.getText(source) + ';');
     if ((ts.isClassDeclaration(node) || ts.isFunctionDeclaration(node)) && node.name) definitions.set(node.name.text, node.getText(source));
     ts.forEachChild(node, visit);
 }
@@ -22,8 +22,9 @@ names.push('keywordMatches','keywordSpans','keywordTextColor','KeywordHighlighte
 names.push('ViewHistory');
 names.push('normalizeViewHistoryOptions','renderViewHistorySettings');
 names.push('branchDashArray');
-names.push('textStyleKeys', 'textEmphasisMarkers', 'textPresetSpanPattern', 'spanTextStyle', 'referenceTag', 'readSpanWrapper', 'balancedSpans', 'unwrapTextSelection',
-    'containingSpanStyle', 'readTextStyle', 'normalizeTextStyle', 'remainingWrapper', 'formatTextPreset', 'textPresetStyles',
+names.push('textStyleKeys', 'textEmphasisMarkers', 'textPresetSpanPattern', 'textStyleBoundaryPattern', 'spanTextStyle', 'referenceTag', 'readSpanWrapper', 'balancedSpans', 'unwrapTextSelection',
+    'containingTextSpans', 'readTextStyle', 'normalizeTextStyle', 'remainingWrapper', 'styleSelection', 'wrapStyledSelection',
+    'enclosingTextEmphasis', 'copyInlineTextStyle', 'pasteInlineTextStyle', 'styleClipboard', 'currentEditorRange', 'copyEditorStyle', 'formatTextPreset', 'textPresetStyles',
     'renderTextPresetFields', 'renderTextPresetSettings');
 const code = names.map(name => { assert.ok(definitions.has(name), name); return definitions.get(name); }).join('\n');
 (async () => {
@@ -940,6 +941,21 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
         assert.equal(await page.evaluate(()=>testMap.root.data.stylePreset),'重点');
         assert.equal(await page.evaluate(()=>testMap.root.data.nodeStyle),undefined);
         assert.equal(await page.evaluate(()=>testMap.exec.history.undos.length),priorTextPreset.history+1);
+        const copyStyle = inspector.getByRole('button',{name:'Copy style',exact:true});
+        const pasteStyle = inspector.getByRole('button',{name:'Paste style',exact:true});
+        assert.equal(await pasteStyle.isDisabled(),true);
+        await openTextMenu();
+        await page.getByRole('menuitem',{name:'Copy style',exact:true}).click();
+        const textBeforeStylePaste = await page.evaluate(() => {
+            const text = testMap.root.data.text;
+            selectEditorOffsets(testMap.root.contentEl, text.length - 'after'.length, text.length);
+            return text;
+        });
+        await pasteStyle.click();
+        await page.waitForFunction(()=>testMap.root.data.isEdit && testMap.root.data.text.endsWith('<span data-mm-text-preset="Saved text style">after</span>'));
+        await page.keyboard.press('Control+z');
+        assert.equal(await page.evaluate(()=>testMap.root.data.text),textBeforeStylePaste);
+        await page.evaluate(()=>testMap.root.edit());
         const beforeApply = await page.evaluate(() => {
             const text = testMap.root.data.text;
             selectEditorOffsets(testMap.root.contentEl, text.length - 'after'.length, text.length);
@@ -982,6 +998,31 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
         await page.evaluate(()=>{testMap.finishEditingForHistory();testMap.setSelectedNodes([testMap.root]);});
         await page.waitForFunction(()=>document.querySelector('.mm-panel-style-heading').textContent==='Node style');
         assert.equal(await presetSelect.isVisible(),true);
+        assert.equal(await pasteStyle.isDisabled(),true,'A copied text style does not enable node paste');
+        const beforeNodeStylePaste = await page.evaluate(()=>{
+            const targets = [testMap.root.children[0], testMap.summaries.items[0].root];
+            window.stylePasteTargets = targets;
+            testMap.applyLocalNodeStyle({fontSize:24, width:420, borderStyle:'dashed', codeWrap:false, childLineStyle:'dashed'});
+            return targets.map(node=>({id:node.getId(),text:node.data.text,preset:node.data.stylePreset,local:node.data.nodeStyle,children:node.children.map(child=>child.getId())}));
+        });
+        await copyStyle.click();
+        await page.evaluate(()=>testMap.setSelectedNodes(stylePasteTargets));
+        assert.equal(await copyStyle.isDisabled(),true);
+        await pasteStyle.click();
+        const afterNodeStylePaste = await page.evaluate(()=>stylePasteTargets.map(node=>({
+            id:node.getId(),text:node.data.text,preset:node.data.stylePreset,local:node.data.nodeStyle,children:node.children.map(child=>child.getId())
+        })));
+        assert.deepEqual(afterNodeStylePaste,beforeNodeStylePaste.map(node=>({...node,preset:'重点',
+            local:{fontSize:24,width:420,borderStyle:'dashed',codeWrap:false,childLineStyle:'dashed'}})));
+        await page.keyboard.press('Control+z');
+        assert.deepEqual(await page.evaluate(()=>stylePasteTargets.map(node=>({preset:node.data.stylePreset,local:node.data.nodeStyle}))),
+            beforeNodeStylePaste.map(node=>({preset:node.preset,local:node.local})));
+        const rightClickTarget = await page.evaluate(()=>stylePasteTargets[0].getId());
+        await page.locator('[data-id="'+rightClickTarget+'"] .mm-node-content').click({button:'right'});
+        await page.getByRole('menuitem',{name:'Paste style',exact:true}).click();
+        assert.equal(await page.evaluate(()=>stylePasteTargets.every(node=>node.data.nodeStyle?.width===420)),true);
+        await page.evaluate(()=>{testMap.undo();testMap.undo();testMap.setSelectedNodes([testMap.root]);});
+        console.log('Style clipboard: text context copy, named reference, separate modes, batched node paste, right-click paste and undo passed.');
         await page.screenshot({path:path.join(screenshotDir,'sidebar-node-style.png')});
 
         await inspector.locator('.mm-box-controls summary').click();

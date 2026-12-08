@@ -1,10 +1,10 @@
 import { Command } from './Cmds';
-import { applyNodeStyle, normalizeNodeStyle } from '../nodeStyles';
+import { applyNodeStyle, LocalNodeStyle, normalizeNodeStyle } from '../nodeStyles';
 
 /** Style assignments are one map history operation, including batch selection. */
 export default class StyleNodes extends Command {
     assignments: {id: string; before?: string; local?: any}[];
-    constructor(private map: any, nodes: any[], private preset?: string) {
+    constructor(private map: any, nodes: any[], private preset?: string, private local?: LocalNodeStyle) {
         super('styleNodes');
         this.assignments = nodes.map(node => ({id: node.getId(), before: node.data.stylePreset, local: node.data.nodeStyle ? {...node.data.nodeStyle} : undefined}));
     }
@@ -15,7 +15,8 @@ export default class StyleNodes extends Command {
             const name = before ? entry.before : this.preset;
             if (name) node.data.stylePreset = name;
             else delete node.data.stylePreset;
-            if (before && entry.local) node.data.nodeStyle = {...entry.local};
+            const local = before ? entry.local : this.local;
+            if (local) node.data.nodeStyle = {...local};
             else delete node.data.nodeStyle;
             applyNodeStyle(node, this.map.setting.nodeStylePresets || [], this.map.setting.defaultNodeStyle);
         });
@@ -24,7 +25,8 @@ export default class StyleNodes extends Command {
         this.map.emit('toolbarChange');
     }
     execute() {
-        if (!this.assignments.some(entry => entry.before !== this.preset || entry.local)) return false;
+        if (!this.assignments.some(entry => entry.before !== this.preset ||
+            JSON.stringify(normalizeNodeStyle(entry.local)) !== JSON.stringify(this.local))) return false;
         this.set(false); return true;
     }
     undo() { this.set(true); }

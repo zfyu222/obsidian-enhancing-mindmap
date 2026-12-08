@@ -1,4 +1,4 @@
-import { NodeStylePreset, LocalNodeStyle, styleMarker, applyNodeStyle, findPreset } from '../nodeStyles';
+import { NodeStylePreset, LocalNodeStyle, styleMarker, applyNodeStyle, findPreset, normalizeNodeStyle } from '../nodeStyles';
 import StyleNodes, { ChangeNodeStyle } from './StyleNodes';
 import INode, { INodeData } from './INode'
 import SummaryManager from '../summary/manager'
@@ -7,6 +7,7 @@ import GraftManager from '../grafts/manager'
 import KeywordHighlighter from './keyword-highlights'
 import ViewHistory from './view-history'
 import TextFormatMenu from './text-format'
+import { styleClipboard } from './style-clipboard';
 import Layout from './Layout'
 import { Notice, Platform } from 'obsidian'
 import SVG from 'svg.js'
@@ -2346,6 +2347,23 @@ export default class MindMap {
         this.finishEditingForHistory();
         const nodes = Array.from(new Set(this.getSelectedNodes().map(node => this.grafts?.original(node) || node)));
         if (nodes.length) this.exec.history.execute(new ChangeNodeStyle(this, nodes, patch));
+        this.emit('toolbarChange');
+    }
+    copyNodeStyle(node?: INode) {
+        if (this.isComposing || !node || this.getNodeById(node.getId()) !== node) return false;
+        const source = this.grafts?.original(node) || node;
+        styleClipboard.node = {preset: source.data.stylePreset, local: normalizeNodeStyle(source.data.nodeStyle)};
+        this.emit('toolbarChange');
+        return true;
+    }
+    pasteNodeStyle(targets: INode[]) {
+        const style = styleClipboard.node;
+        if (this.isComposing || !style) return;
+        const nodes = [...new Set(targets.filter(node => this.getNodeById(node.getId()) === node)
+            .map(node => this.grafts?.original(node) || node))];
+        if (!nodes.length) return;
+        this.finishEditingForHistory();
+        this.exec.history.execute(new StyleNodes(this, nodes, style.preset, style.local));
         this.emit('toolbarChange');
     }
     refreshNodeStyles() {

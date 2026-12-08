@@ -1,8 +1,9 @@
 import MindMap from './mindmap/mindmap';
 import { findPreset, effectiveNodeStyle, validPresetName, snapshotNodeStyle, LocalNodeStyle } from './nodeStyles';
 import { renderPresetColorPicker, renderNodeBoxControls, renderTextPresetFields } from './StylePresetSettings';
-import { editorSelection, applyEditorStyle, selectEditorOffsets } from './mindmap/text-format';
-import { formatTextPreset, readTextStyle } from './mindmap/text-presets';
+import { editorSelection, applyEditorStyle, copyEditorStyle, selectEditorOffsets } from './mindmap/text-format';
+import { formatTextPreset, pasteInlineTextStyle, readTextStyle } from './mindmap/text-presets';
+import { styleClipboard } from './mindmap/style-clipboard';
 import { t } from './lang/helpers';
 import KeywordHighlighter from './mindmap/keyword-highlights';
 
@@ -33,6 +34,8 @@ export default class MindMapPanel {
     private textSelection?: TextSelection;
     private pending = false;
     private savePreset: HTMLButtonElement;
+    private copyStyleButton: HTMLButtonElement;
+    private pasteStyleButton: HTMLButtonElement;
     private presetForm: HTMLFormElement;
     private presetName: HTMLInputElement;
     private presetError: HTMLElement;
@@ -104,6 +107,11 @@ export default class MindMapPanel {
         this.reset.addEventListener('click', () => { this.cancelFontSize(); map.applyLocalNodeStyle(); map.focusAfterHistory(); }); section.appendChild(this.reset);
         this.presetSection = document.createElement('section'); this.presetSection.className = 'mm-panel-presets'; this.element.appendChild(this.presetSection);
         this.presetHeading = document.createElement('h4'); this.presetSection.appendChild(this.presetHeading);
+        const styleActions = document.createElement('div'); styleActions.className = 'mm-panel-style-actions';
+        this.copyStyleButton = this.makeStyleAction('Copy style', () => this.copyStyle());
+        this.pasteStyleButton = this.makeStyleAction('Paste style', () => this.pasteStyle());
+        styleActions.append(this.copyStyleButton, this.pasteStyleButton);
+        this.presetSection.appendChild(styleActions);
         this.select = document.createElement('select'); this.presetSection.appendChild(this.select);
         this.select.addEventListener('change', () => {
             if (this.pending || map.isComposing) return;
@@ -145,6 +153,35 @@ export default class MindMapPanel {
         this.doc.addEventListener('selectionchange', this.selectionChange);
         map.on('toolbarChange', this.update); map.on('mindMapChange', this.update); map.appEl.addEventListener('input', this.selectionChange);
         this.update();
+    }
+    private makeStyleAction(label: 'Copy style' | 'Paste style', run: () => void) {
+        const button = this.doc.createElement('button'); button.type = 'button'; button.textContent = t(label);
+        button.addEventListener('mousedown', event => event.preventDefault());
+        button.addEventListener('click', run);
+        return button;
+    }
+    private copyStyle() {
+        if (this.pending || this.map.isComposing) return;
+        const saved = this.textSelection;
+        const nodes = this.map.getSelectedNodes();
+        const copied = saved ? copyEditorStyle(this.map, saved.node, saved) :
+            nodes.length === 1 && this.map.copyNodeStyle(nodes[0]);
+        if (copied) this.status.textContent = t('Style copied');
+    }
+    private pasteStyle() {
+        if (this.pending || this.map.isComposing) return;
+        this.cancelFontSize();
+        const saved = this.textSelection;
+        if (saved) {
+            const style = styleClipboard.text;
+            if (!style) return;
+            const result = pasteInlineTextStyle(saved.text, saved.start, saved.end, style);
+            if (result) this.applyTextStyle(saved, () => result);
+            else this.status.textContent = t('Select text outside formatting tags');
+        } else if (styleClipboard.node) {
+            this.map.pasteNodeStyle(this.map.getSelectedNodes());
+            this.map.focusAfterHistory();
+        }
     }
     private keywordControls() {
         const highlights = this.map.highlights!;
@@ -354,13 +391,16 @@ export default class MindMapPanel {
         const textPresets = this.map.view?.plugin?.settings.textStylePresets || [];
         const textMode = !!saved;
         const disabled = this.map.isComposing || (textMode ? false : !nodes.length);
+        const textEmpty = !!saved && !saved.text.slice(saved.start, saved.end).trim();
+        this.copyStyleButton.disabled = disabled || (textMode ? textEmpty : nodes.length !== 1);
+        this.pasteStyleButton.disabled = disabled || (textMode ? textEmpty || !styleClipboard.text : !styleClipboard.node);
         this.heading.textContent = t(textMode ? 'Selected text style' : 'Node style');
         this.status.textContent = textMode ? t('Only selected text is affected') : nodes.length ? t('Selected nodes') + ': ' + nodes.length : t('Select a node to style');
         const presetLabel = t(textMode ? 'Text style preset' : 'Node style preset');
         this.presetHeading.textContent = presetLabel; this.select.setAttribute('aria-label', presetLabel);
         this.select.disabled = disabled || (textMode && !textPresets.length); this.reset.hidden = textMode; this.reset.disabled = disabled;
         this.savePreset.textContent = t(textMode ? 'Save text style as preset' : 'Save node style as preset');
-        this.savePreset.disabled = disabled || (saved ? !saved.text.slice(saved.start, saved.end).trim() : nodes.length !== 1) ||
+        this.savePreset.disabled = disabled || (saved ? textEmpty : nodes.length !== 1) ||
             !this.map.view?.plugin || this.savingPreset;
         this.savePreset.title = !textMode && nodes.length !== 1 ? t('Select one node to save preset') : this.savePreset.textContent;
         if (this.presetSource) {

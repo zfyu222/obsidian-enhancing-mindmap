@@ -1,4 +1,8 @@
 import { t } from '../lang/helpers';
+import { styleClipboard } from './style-clipboard';
+import { copyInlineTextStyle, pasteInlineTextStyle } from './text-presets';
+
+type EditorRange = {text: string; start: number; end: number};
 
 export function formatSelection(text: string, start: number, end: number, style: string) {
     if (start < 0 || end > text.length || start >= end) return null;
@@ -88,9 +92,9 @@ export function selectEditorOffsets(editor: HTMLElement, start: number, end: num
 }
 
 /** Applies only to a validated saved editor range; never assigns a node preset. */
-export function applyEditorStyle(map: any, node: any, saved: {text: string; start: number; end: number},
+export function applyEditorStyle(map: any, node: any, saved: EditorRange,
     style: string | ((text: string, start: number, end: number) => ReturnType<typeof formatSelection>), complete: () => void = () => {}) {
-    if (map.isComposing || map.getNodeById(node.getId()) !== node || !node.data.isEdit || node.contentEl.innerText.replace(/\r\n/g,'\n') !== saved.text) return false;
+    if (!currentEditorRange(map, node, saved)) return false;
     const result = typeof style === 'string' ? formatSelection(saved.text, saved.start, saved.end, style) : style(saved.text, saved.start, saved.end);
     if (!result || result.text === saved.text) return false;
     map.finishEditingForHistory();
@@ -107,6 +111,20 @@ export function applyEditorStyle(map: any, node: any, saved: {text: string; star
     return true;
 }
 
+function currentEditorRange(map: any, node: any, saved: EditorRange) {
+    return !map.isComposing && map.getNodeById(node.getId()) === node && node.data.isEdit &&
+        node.contentEl.innerText.replace(/\r\n/g, '\n') === saved.text;
+}
+
+export function copyEditorStyle(map: any, node: any, saved: EditorRange) {
+    if (!currentEditorRange(map, node, saved)) return false;
+    const style = copyInlineTextStyle(saved.text, saved.start, saved.end);
+    if (!style) return false;
+    styleClipboard.text = style;
+    map.emit('toolbarChange');
+    return true;
+}
+
 export default class TextFormatMenu {
     element?: HTMLElement;
     private cleanup?: () => void;
@@ -118,50 +136,51 @@ export default class TextFormatMenu {
         const node = (element && this.map.getNodeById(element.getAttribute('data-id'))) || this.map.editNode || this.map.selectNode;
         if (this.map.isComposing || !node || !node.contentEl.contains(event.target as Node)) return false;
         const editing = !!node.data.isEdit;
-        const saved = editorSelection(node.contentEl); if (!saved) return false;
+        const saved = editorSelection(node.contentEl);
+        if (!saved && (editing || (event.target as Element).closest?.('a, button, input'))) return false;
         const doc: Document = node.contentEl.ownerDocument, menu = doc.createElement('div');
-        menu.className = 'mm-text-format-menu'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', t('Text format'));
+        menu.className = 'mm-text-format-menu'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', t(saved ? 'Text format' : 'Node style'));
         this.element = menu;
-        const keyword = doc.createElement('button'); keyword.type = 'button'; keyword.textContent = t('Add highlight keyword'); keyword.setAttribute('role', 'menuitem');
-        keyword.addEventListener('mousedown', e => e.preventDefault());
-        keyword.addEventListener('click', () => {
-            if (this.map.getNodeById(node.getId()) === node && !!node.data.isEdit === editing && node.contentEl.innerText.replace(/\r\n/g, '\n') === saved.text)
-                this.map.highlights?.add(saved.text.slice(saved.start, saved.end));
-            this.close();
-        });
-        menu.appendChild(keyword);
-        const apply = (style: string) => {
-            if (this.map.getNodeById(node.getId()) !== node || !node.data.isEdit || node.contentEl.innerText.replace(/\r\n/g, '\n') !== saved.text) { this.close(); return; }
-            const result = formatSelection(saved.text, saved.start, saved.end, style); this.close();
-            if (!result || result.text === saved.text) return;
-            // Commit an existing draft before recording the formatting as its own undo step.
-            this.map.finishEditingForHistory();
-            this.map.execute('changeNodeText', { node, oldText: node.data.text, text: result.text.trim() });
-            this.map.setSelectedNodes([node]);
-            setTimeout(() => {
-                if (this.map.getNodeById(node.getId()) !== node || this.map.selectNode !== node || node.data.text !== result.text.trim() || this.map.editNode?.data.isEdit) return;
-                node.edit();
-                const leading = result.text.length - result.text.replace(/^\s+/, '').length;
-                selectEditorOffsets(node.contentEl, Math.max(0, result.start - leading), Math.min(node.data.text.length, result.end - leading));
-                this.map.emit('toolbarChange');
-            }, 0);
-        };
-        const button = (id: string, label: string, style: string, color?: string) => {
+        const action = (label: string, run: () => void, disabled = false) => {
             const el = doc.createElement('button'); el.type = 'button'; el.textContent = label;
-            el.dataset.format = id; el.setAttribute('role', 'menuitem');
-            if (color) { el.style.setProperty('--mm-swatch', color); el.classList.add('mm-text-color'); }
-            el.addEventListener('mousedown', e => e.preventDefault()); el.addEventListener('click', () => apply(style));
+            el.disabled = disabled; el.setAttribute('role', 'menuitem');
+            el.addEventListener('mousedown', e => e.preventDefault());
+            el.addEventListener('click', () => { this.close(); run(); });
             menu.appendChild(el);
+            return el;
         };
-        if (editing) {
-        button('bold', t('Bold'), 'bold'); button('italic', t('Italic'), 'italic');
-        button('strike', t('Strikethrough'), 'strike'); button('highlight', t('Highlight'), 'highlight');
-        const separator = doc.createElement('div'); separator.className = 'mm-text-format-separator'; menu.appendChild(separator);
-        [['Red', '#e53935'], ['Orange', '#fb8c00'], ['Yellow', '#fbc02d'], ['Green', '#43a047'], ['Blue', '#1e88e5'], ['Purple', '#8e24aa']].forEach(([label, color]) => button(color, t(label as any), color, color));
-        button('default', t('Default text color'), 'default');
-        const custom = doc.createElement('label'); custom.className = 'mm-text-custom-color'; custom.textContent = t('Custom text color');
-        const picker = doc.createElement('input'); picker.type = 'color'; picker.value = '#1e88e5'; picker.setAttribute('aria-label', t('Custom text color'));
-        picker.addEventListener('change', () => apply(picker.value)); custom.appendChild(picker); menu.appendChild(custom);
+        if (!saved) {
+            const selected = this.map.getSelectedNodes();
+            const targets = selected.includes(node) ? selected : [node];
+            action(t('Copy style'), () => this.map.copyNodeStyle(node));
+            action(t('Paste style'), () => this.map.pasteNodeStyle(targets), !styleClipboard.node);
+        } else {
+            action(t('Add highlight keyword'), () => {
+                if (this.map.getNodeById(node.getId()) === node && !!node.data.isEdit === editing && node.contentEl.innerText.replace(/\r\n/g, '\n') === saved.text)
+                    this.map.highlights?.add(saved.text.slice(saved.start, saved.end));
+            });
+            if (editing) {
+                const spaceOnly = !saved.text.slice(saved.start, saved.end).trim();
+                action(t('Copy style'), () => copyEditorStyle(this.map, node, saved), spaceOnly);
+                const textStyle = styleClipboard.text;
+                action(t('Paste style'), () => {
+                    if (textStyle) applyEditorStyle(this.map, node, saved, (text, start, end) => pasteInlineTextStyle(text, start, end, textStyle));
+                }, !textStyle || spaceOnly);
+                const button = (id: string, label: string, style: string, color?: string) => {
+                    const el = action(label, () => applyEditorStyle(this.map, node, saved, style));
+                    el.dataset.format = id;
+                    if (color) { el.style.setProperty('--mm-swatch', color); el.classList.add('mm-text-color'); }
+                };
+                button('bold', t('Bold'), 'bold'); button('italic', t('Italic'), 'italic');
+                button('strike', t('Strikethrough'), 'strike'); button('highlight', t('Highlight'), 'highlight');
+                const separator = doc.createElement('div'); separator.className = 'mm-text-format-separator'; menu.appendChild(separator);
+                [['Red', '#e53935'], ['Orange', '#fb8c00'], ['Yellow', '#fbc02d'], ['Green', '#43a047'], ['Blue', '#1e88e5'], ['Purple', '#8e24aa']].forEach(([label, color]) => button(color, t(label as any), color, color));
+                button('default', t('Default text color'), 'default');
+                const custom = doc.createElement('label'); custom.className = 'mm-text-custom-color'; custom.textContent = t('Custom text color');
+                const picker = doc.createElement('input'); picker.type = 'color'; picker.value = '#1e88e5'; picker.setAttribute('aria-label', t('Custom text color'));
+                picker.addEventListener('change', () => { this.close(); applyEditorStyle(this.map, node, saved, picker.value); });
+                custom.appendChild(picker); menu.appendChild(custom);
+            }
         }
         doc.body.appendChild(menu);
         const bounds = menu.getBoundingClientRect();

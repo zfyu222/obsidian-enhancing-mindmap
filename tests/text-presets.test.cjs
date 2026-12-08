@@ -1,7 +1,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {load, styles, textPresets, View} = require('./search-test-helpers.cjs');
-const {formatTextPreset, normalizeTextPresets, readTextStyle, textPresetStyles} = textPresets;
+const {formatTextPreset, normalizeTextPresets, readTextStyle, textPresetStyles, copyInlineTextStyle, pasteInlineTextStyle} = textPresets;
 const plain = value => JSON.parse(JSON.stringify(value));
 
 test('text presets load only named and validated inline formatting', () => {
@@ -72,6 +72,30 @@ test('applying to a subset leaves the rest of an existing text preset in place',
     assert.equal(formatTextPreset(crossing, crossing.indexOf('word'), crossing.length, next).text,
         '<span style="color:#1e88e5">one <span data-mm-text-preset="Alert">word</span></span> <span data-mm-text-preset="Alert">two</span>');
     assert.equal(formatTextPreset(crossing, 8, crossing.length, next), null);
+});
+
+test('copying inline style keeps a preset reference and local formatting without copying source words', () => {
+    const source = '<span data-mm-text-preset="Variables"><span style="color:#e53935;font-size:19px">*source*</span></span>';
+    const start = source.indexOf('*source*') + 1;
+    const snapshot = copyInlineTextStyle(source, start, start + 6);
+    const target = 'Before <u><span style="background-color:#ffffff;color:#111111">target</span></u> after';
+    const at = target.indexOf('target');
+    const pasted = pasteInlineTextStyle(target, at, at + 6, snapshot);
+    assert.equal(pasted.text, 'Before <span style="background-color:#ffffff"><span data-mm-text-preset="Variables"><span style="color:#e53935;font-size:19px">*target*</span></span></span> after');
+    assert.equal(pasted.text.slice(pasted.start,pasted.end), 'target');
+    assert.equal(pasteInlineTextStyle(pasted.text,pasted.start,pasted.end,snapshot).text,pasted.text);
+});
+
+test('copying a word inside Markdown emphasis or a styled span preserves the surrounding inline style', () => {
+    const source = '<span style="color:#43a047">**two words**</span>';
+    const start = source.indexOf('words');
+    const snapshot = copyInlineTextStyle(source,start,start+5);
+    assert.equal(pasteInlineTextStyle('A target',2,8,snapshot).text,'A <span style="color:#43a047">**target**</span>');
+    const highlight = copyInlineTextStyle('==hello==',2,7);
+    assert.equal(pasteInlineTextStyle('replacement',0,11,highlight).text,'==replacement==');
+    const plainStyle = copyInlineTextStyle('plain',0,5);
+    assert.equal(pasteInlineTextStyle('**other**',2,7,plainStyle).text,'other');
+    assert.equal(copyInlineTextStyle('a   b',1,4),null);
 });
 
 test('text preset writes are serialized and retryable across panels', async () => {
