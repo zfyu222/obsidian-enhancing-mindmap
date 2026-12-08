@@ -1,4 +1,6 @@
-import { NodeStylePreset, LocalNodeStyle, normalizeNodeStyle, normalizePresets, renamePreset, applyNodeStyle } from './nodeStyles';
+import { NodeStylePreset, LocalNodeStyle, normalizeNodeStyle, normalizePresets, renamePreset, applyNodeStyle, validPresetName } from './nodeStyles';
+import { normalizeTextStyle, TextStyle } from './mindmap/text-presets';
+import type MindMapPlugin from './main';
 import { t } from './lang/helpers';
 
 /** Preset swatches and the platform color palette share one optional color value. */
@@ -217,5 +219,94 @@ export function renderStylePresetSettings(host: HTMLElement, plugin: any) {
         const card = list.lastElementChild as HTMLDetailsElement;
         if (card) { card.open = true; card.querySelector('input')?.focus(); }
     });
+    draw();
+}
+
+export function renderTextPresetFields(host: HTMLElement, style: TextStyle) {
+    const doc = host.ownerDocument;
+    const fields = doc.createElement('fieldset');
+    fields.className = 'mm-text-preset-fields';
+    host.appendChild(fields);
+    const field = (label: string, type: string) => {
+        const row = doc.createElement('label');
+        row.className = 'mm-preset-field'; row.textContent = label;
+        const input = doc.createElement('input'); input.type = type;
+        row.appendChild(input); fields.appendChild(row);
+        return input;
+    };
+    const size = field(t('Font size'), 'number');
+    size.min = '8'; size.max = '72'; size.step = 'any';
+    size.value = style.fontSize?.toString() || '';
+    size.placeholder = t('Keep existing style');
+    const useColor = field(t('Set text color'), 'checkbox');
+    const color = field(t('Text color'), 'color');
+    useColor.checked = !!style.color; color.value = style.color || '#1e88e5';
+    color.addEventListener('change', () => { useColor.checked = true; });
+    const toggles = {
+        bold: field(t('Bold'), 'checkbox'), italic: field(t('Italic'), 'checkbox'),
+        underline: field(t('Underline'), 'checkbox'), strike: field(t('Strikethrough'), 'checkbox')
+    };
+    const keys = ['bold', 'italic', 'underline', 'strike'] as const;
+    for (const key of keys) toggles[key].checked = !!style[key];
+    const hint = doc.createElement('p');
+    hint.className = 'setting-item-description'; hint.textContent = t('Text preset fields description'); fields.appendChild(hint);
+    return {
+        element: fields,
+        read() {
+            if (!size.validity.valid) return undefined;
+            const value = normalizeTextStyle({fontSize: size.value ? Number(size.value) : undefined,
+                color: useColor.checked ? color.value : undefined});
+            for (const key of keys) if (toggles[key].checked) value[key] = true;
+            return Object.keys(value).length ? value : undefined;
+        }
+    };
+}
+
+export function renderTextPresetSettings(host: HTMLElement, plugin: MindMapPlugin) {
+    const doc = host.ownerDocument;
+    const section = doc.createElement('details'); section.className = 'mm-preset-settings'; host.appendChild(section);
+    const heading = doc.createElement('summary'); heading.textContent = t('Text style presets'); section.appendChild(heading);
+    const list = doc.createElement('div'); section.appendChild(list);
+    const draw = () => {
+        list.textContent = '';
+        const presets = plugin.settings.textStylePresets || [];
+        if (!presets.length) {
+            const empty = doc.createElement('p'); empty.textContent = t('Select text to save a text preset'); list.appendChild(empty);
+        }
+        for (const preset of presets) {
+            const card = doc.createElement('details'); card.className = 'mm-preset-card'; list.appendChild(card);
+            const title = doc.createElement('summary'); title.textContent = preset.name; card.appendChild(title);
+            const form = doc.createElement('form'); card.appendChild(form);
+            const label = doc.createElement('label'); label.className = 'mm-preset-field'; label.textContent = t('Preset name');
+            const name = doc.createElement('input'); name.type = 'text'; name.maxLength = 80; name.value = preset.name;
+            label.appendChild(name); form.appendChild(label);
+            const fields = renderTextPresetFields(form, preset);
+            const error = doc.createElement('p'); error.className = 'mm-preset-error'; error.setAttribute('role', 'alert'); form.appendChild(error);
+            const actions = doc.createElement('div'); actions.className = 'mm-preset-actions'; form.appendChild(actions);
+            const save = doc.createElement('button'); save.type = 'submit'; save.textContent = t('Save preset'); actions.appendChild(save);
+            const remove = doc.createElement('button'); remove.type = 'button'; remove.textContent = t('Delete preset'); actions.appendChild(remove);
+            const commit = async (style?: TextStyle) => {
+                const nextName = name.value.trim();
+                if (style && !validPresetName(nextName)) { error.textContent = t('Invalid preset name'); return; }
+                fields.element.disabled = name.disabled = save.disabled = remove.disabled = true;
+                try {
+                    const written = await plugin.updateTextPresets(current => {
+                        if (!current.includes(preset) || (style && current.some(item => item !== preset && item.name === nextName))) return undefined;
+                        return style ? current.map(item => item === preset ? {name: nextName, ...style} : item) : current.filter(item => item !== preset);
+                    });
+                    if (written) draw();
+                    else error.textContent = t('Invalid preset name');
+                } catch (_) { error.textContent = t('Unable to save presets'); }
+                finally { fields.element.disabled = name.disabled = save.disabled = remove.disabled = false; }
+            };
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                const style = fields.read();
+                if (style) void commit(style);
+                else error.textContent = t('Invalid preset values');
+            });
+            remove.addEventListener('click', () => void commit());
+        }
+    };
     draw();
 }

@@ -675,7 +675,10 @@
 .mm-panel-save-preset { padding: 10px; margin-bottom: 12px; border: 1px solid var(--background-modifier-border); border-radius: 6px; }
 .mm-panel-save-preset[hidden] { display: none; }
 .mm-panel-save-preset label { display: block; margin-bottom: 10px; }
-.mm-panel-save-preset input { width: 100%; margin-top: 6px; }
+.mm-panel-save-preset label > input[type=text] { width: 100%; margin-top: 6px; }
+.mm-text-preset-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.mm-panel-save-preset .mm-text-preset-fields label { display: flex; }
+.mm-text-preset-fields input[type=number] { width: 6em; }
 
 .mm-preset-field input.mm-preset-font-size { width: 115px; min-width: 105px; }
 .mm-preset-size-hint { margin: -4px 0 12px; font-size: var(--font-ui-smaller, 12px); color: var(--text-muted); }

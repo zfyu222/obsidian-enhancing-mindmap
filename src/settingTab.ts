@@ -1,4 +1,4 @@
-import { renderStylePresetSettings, renderDefaultNodeStyleSettings } from './StylePresetSettings';
+import { renderStylePresetSettings, renderDefaultNodeStyleSettings, renderTextPresetSettings } from './StylePresetSettings';
 import { renderViewHistorySettings } from './ViewHistorySettings';
 import {
     App,
@@ -24,6 +24,7 @@ export class MindMapSettingsTab extends PluginSettingTab {
         renderViewHistorySettings(containerEl, this.plugin);
         renderDefaultNodeStyleSettings(containerEl, this.plugin);
         renderStylePresetSettings(containerEl, this.plugin);
+        renderTextPresetSettings(containerEl, this.plugin);
 
         new Setting(containerEl)
             .setName(`${t('Canvas size')}`)

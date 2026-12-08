@@ -1,5 +1,6 @@
 import { convertXmind, MAX_XMIND_BYTES, XmindImport } from './mindmap/import/xmind';
 import { normalizePresets, normalizeNodeStyle } from './nodeStyles';
+import { normalizeTextPresets, TextPreset } from './mindmap/text-presets';
 import { normalizeViewHistoryOptions } from './mindmap/view-history-options';
 import { isSearchResultState } from './search/navigation';
 import {
@@ -26,6 +27,7 @@ export default class MindMapPlugin extends Plugin {
   mindmapFileModes: { [file: string]: string } = {};
   _loaded: boolean = false;
   timeOut: any = null;
+  private textPresetWrite: Promise<unknown> = Promise.resolve();
 
   async onload() {
 
@@ -1300,11 +1302,28 @@ export default class MindMapPlugin extends Plugin {
       layout: 'mindmap',
       layoutDirect: 'mindmap',
       defaultNodeStyle: {},
-      nodeStylePresets: []
+      nodeStylePresets: [],
+      textStylePresets: []
     }, await this.loadData());
     this.settings.defaultNodeStyle = normalizeNodeStyle(this.settings.defaultNodeStyle) || {};
     Object.assign(this.settings, normalizeViewHistoryOptions(this.settings));
     this.settings.nodeStylePresets = normalizePresets(this.settings.nodeStylePresets);
+    this.settings.textStylePresets = normalizeTextPresets(this.settings.textStylePresets);
+  }
+
+  updateTextPresets(change: (presets: readonly TextPreset[]) => TextPreset[] | undefined) {
+    const write = this.textPresetWrite.then(async () => {
+      const next = change(this.settings.textStylePresets);
+      if (!next) return false;
+      await this.saveData({...this.settings, textStylePresets: next});
+      this.settings.textStylePresets = next;
+      this.app.workspace.getLeavesOfType(mindmapViewType).forEach(leaf => {
+        (leaf.view as MindMapView).mindmap?.emit('toolbarChange');
+      });
+      return true;
+    });
+    this.textPresetWrite = write.catch(() => {});
+    return write;
   }
 
   async saveSettings(refreshStyles = true) {

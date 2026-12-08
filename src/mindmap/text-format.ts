@@ -88,9 +88,10 @@ export function selectEditorOffsets(editor: HTMLElement, start: number, end: num
 }
 
 /** Applies only to a validated saved editor range; never assigns a node preset. */
-export function applyEditorStyle(map: any, node: any, saved: {text: string; start: number; end: number}, style: string, complete: () => void = () => {}) {
+export function applyEditorStyle(map: any, node: any, saved: {text: string; start: number; end: number},
+    style: string | ((text: string, start: number, end: number) => ReturnType<typeof formatSelection>), complete: () => void = () => {}) {
     if (map.isComposing || map.getNodeById(node.getId()) !== node || !node.data.isEdit || node.contentEl.innerText.replace(/\r\n/g,'\n') !== saved.text) return false;
-    const result = formatSelection(saved.text, saved.start, saved.end, style);
+    const result = typeof style === 'string' ? formatSelection(saved.text, saved.start, saved.end, style) : style(saved.text, saved.start, saved.end);
     if (!result || result.text === saved.text) return false;
     map.finishEditingForHistory();
     map.execute('changeNodeText', {node, oldText: node.data.text, text: result.text.trim()});

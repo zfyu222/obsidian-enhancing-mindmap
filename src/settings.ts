@@ -1,9 +1,11 @@
 import { NodeStylePreset, LocalNodeStyle } from './nodeStyles';
+import type { TextPreset } from './mindmap/text-presets';
 export class MindMapSettings {
     viewHistoryIdleSeconds = 5;
     viewHistoryDistancePercent = 25;
     defaultNodeStyle: LocalNodeStyle = {};
     nodeStylePresets: NodeStylePreset[] = [];
+    textStylePresets: TextPreset[] = [];
     theme:string = 'dark';
     canvasSize:number = 8000;
     background:string = 'transparent';

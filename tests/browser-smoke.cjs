@@ -9,7 +9,7 @@ fs.mkdirSync(screenshotDir, { recursive: true });
 const source = ts.createSourceFile('main.js', fs.readFileSync(`${repo}/main.js`, 'utf8'), ts.ScriptTarget.Latest, true);
 const definitions = new Map();
 function visit(node) {
-    if (ts.isVariableDeclaration(node) && ['START','END','PAGE_PREFIX','PAGE_PATTERN','ID_PATTERN','MAX_NAME'].includes(node.name.getText(source))) definitions.set(node.name.getText(source), 'const ' + node.getText(source) + ';');
+    if (ts.isVariableDeclaration(node) && ['START','END','PAGE_PREFIX','PAGE_PATTERN','ID_PATTERN','MAX_NAME','textEmphasisMarkers'].includes(node.name.getText(source))) definitions.set(node.name.getText(source), 'const ' + node.getText(source) + ';');
     if ((ts.isClassDeclaration(node) || ts.isFunctionDeclaration(node)) && node.name) definitions.set(node.name.text, node.getText(source));
     ts.forEachChild(node, visit);
 }
@@ -22,6 +22,7 @@ names.push('keywordMatches','keywordSpans','keywordTextColor','KeywordHighlighte
 names.push('ViewHistory');
 names.push('normalizeViewHistoryOptions','renderViewHistorySettings');
 names.push('branchDashArray');
+names.push('textEmphasisMarkers', 'spanTextStyle', 'containingSpanStyle', 'readTextStyle', 'normalizeTextStyle', 'formatTextPreset', 'renderTextPresetFields', 'renderTextPresetSettings');
 const code = names.map(name => { assert.ok(definitions.has(name), name); return definitions.get(name); }).join('\n');
 (async () => {
     const browser = await chromium.launch({ headless: true, ...(process.argv[3] ? { channel: process.argv[3] } : {}) });
@@ -106,7 +107,7 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
             map.appEl.addEventListener('contextmenu',e=>{map.appContextMenu(e);window.lastContextPrevented=e.defaultPrevented;},true);
             HTMLElement.prototype.hasClass=function(c){return this.classList.contains(c)};
             window.testMap=map;window.testNodes={a,child,b,target};
-            Object.assign(window,{SearchNavigation,centerSearchNode,RelationManager,extractRelations,relationsMarkdown,relationCurve,Layout,SummaryManager,MindMap,MindMapToolbar,MindMapPanel,renderDefaultNodeStyleSettings,renderStylePresetSettings,extractSummaries,editorSelection,selectEditorOffsets,findPreset,PageTabs,treeMarkdown,splitPages,extractGrafts});
+            Object.assign(window,{SearchNavigation,centerSearchNode,RelationManager,extractRelations,relationsMarkdown,relationCurve,Layout,SummaryManager,MindMap,MindMapToolbar,MindMapPanel,renderDefaultNodeStyleSettings,renderStylePresetSettings,renderTextPresetSettings,extractSummaries,editorSelection,selectEditorOffsets,findPreset,PageTabs,treeMarkdown,splitPages,extractGrafts});
             window.installToolbar=()=>{
                 const host=document.createElement('div');host.className='view-content mm-view';
                 host.style.cssText='height:480px;width:1050px;margin:16px';
@@ -714,9 +715,14 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
             const settings=document.createElement('div');settings.id='preset-settings';
             settings.style.cssText='position:fixed;right:12px;top:12px;width:370px;height:820px;overflow:auto;background:#292d36;color:white;z-index:2000;padding:16px';
             document.body.appendChild(settings);
-            window.stylePlugin={settings:{nodeStylePresets:testMap.setting.nodeStylePresets},saveSettings:async()=>{
+            window.stylePlugin={settings:{nodeStylePresets:testMap.setting.nodeStylePresets,textStylePresets:[]},saveSettings:async()=>{
                 window.savedPresetData=JSON.stringify(stylePlugin.settings);
                 testMap.setting.nodeStylePresets=stylePlugin.settings.nodeStylePresets;testMap.refreshNodeStyles();
+            },updateTextPresets:async change=>{
+                const next=change(stylePlugin.settings.textStylePresets);
+                if (!next) return false;
+                if (stylePlugin.failTextPresets) throw Error('save failed');
+                stylePlugin.settings.textStylePresets=next;testMap.emit('toolbarChange');return true;
             }};
             renderStylePresetSettings(settings,stylePlugin);
         });
@@ -894,6 +900,65 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
         assert.ok(!(await page.evaluate(()=>testMap.root.data.text)).includes('<u>'));
         await page.keyboard.press('Control+y');
         assert.ok((await page.evaluate(()=>testMap.root.data.text)).includes('<u>'));
+        const priorTextPreset = await page.evaluate(() => {
+            testMap.root.edit();
+            const text = testMap.root.data.text;
+            const start = text.indexOf('selected');
+            selectEditorOffsets(testMap.root.contentEl, start, start + 'selected'.length);
+            return {text, history: testMap.exec.history.undos.length};
+        });
+        const saveTextPreset = inspector.getByRole('button',{name:'Save text style as preset',exact:true});
+        const textPresetSelect = inspector.getByRole('combobox',{name:'Text style preset',exact:true});
+        await saveTextPreset.click();
+        assert.equal(await presetForm.getByLabel('Font size',{exact:true}).inputValue(),'19');
+        assert.equal(await presetForm.getByLabel('Text color',{exact:true}).inputValue(),'#ab1234');
+        assert.equal(await presetForm.getByLabel('Underline',{exact:true}).isChecked(),true);
+        await presetForm.getByLabel('New preset name',{exact:true}).fill('Saved text style');
+        await presetForm.getByLabel('Italic',{exact:true}).check();
+        await page.evaluate(()=>stylePlugin.failTextPresets=true);
+        await presetForm.getByRole('button',{name:'Save preset',exact:true}).click();
+        await presetForm.locator('[role=alert]').getByText('Unable to save presets').waitFor();
+        assert.deepEqual(await page.evaluate(()=>stylePlugin.settings.textStylePresets),[]);
+        assert.equal(await page.evaluate(()=>testMap.root.data.text),priorTextPreset.text);
+        await page.evaluate(()=>stylePlugin.failTextPresets=false);
+        await page.screenshot({path:path.join(screenshotDir,'save-text-style-preset.png')});
+        await presetForm.getByRole('button',{name:'Save preset',exact:true}).click();
+        await page.waitForFunction(()=>testMap.root.data.isEdit && testMap.root.data.text.includes('*selected*'));
+        assert.equal(await presetForm.isVisible(),false);
+        assert.deepEqual(await page.evaluate(()=>stylePlugin.settings.textStylePresets),[
+            {name:'Saved text style', fontSize:19, color:'#ab1234', italic:true, underline:true}
+        ]);
+        assert.equal(await page.evaluate(()=>testMap.root.data.stylePreset),'重点');
+        assert.equal(await page.evaluate(()=>testMap.root.data.nodeStyle),undefined);
+        assert.equal(await page.evaluate(()=>testMap.exec.history.undos.length),priorTextPreset.history+1);
+        const beforeApply = await page.evaluate(() => {
+            const text = testMap.root.data.text;
+            selectEditorOffsets(testMap.root.contentEl, text.length - 'after'.length, text.length);
+            return text;
+        });
+        await textPresetSelect.selectOption('Saved text style');
+        await page.waitForFunction(()=>testMap.root.data.isEdit && testMap.root.data.text.endsWith('*<u><span style="color:#ab1234;font-size:19px">after</span></u>*'));
+        const appliedPreset = await page.evaluate(()=>testMap.root.data.text);
+        await page.keyboard.press('Control+z');
+        assert.equal(await page.evaluate(()=>testMap.root.data.text),beforeApply);
+        await page.keyboard.press('Control+y');
+        assert.equal(await page.evaluate(()=>testMap.root.data.text),appliedPreset);
+        await page.evaluate(()=>{
+            const host=document.createElement('div');host.id='text-preset-settings';
+            host.style.cssText='position:fixed;right:12px;top:12px;width:340px;background:#292d36;color:white;z-index:2000;padding:16px';
+            document.body.appendChild(host);renderTextPresetSettings(host,stylePlugin);
+        });
+        const textSettings = page.locator('#text-preset-settings');
+        await textSettings.getByText('Text style presets',{exact:true}).click();
+        await textSettings.getByText('Saved text style',{exact:true}).click();
+        await textSettings.getByLabel('Preset name',{exact:true}).fill('Renamed text style');
+        await textSettings.getByRole('button',{name:'Save preset',exact:true}).click();
+        await textSettings.getByText('Renamed text style',{exact:true}).click();
+        await textSettings.getByRole('button',{name:'Delete preset',exact:true}).click();
+        assert.deepEqual(await page.evaluate(()=>stylePlugin.settings.textStylePresets),[]);
+        assert.equal(await page.evaluate(()=>testMap.root.data.text),appliedPreset);
+        await textSettings.evaluate(el=>el.remove());
+        console.log('Text presets: selection-based fields, independent settings, retry, apply, undo/redo, rename and delete passed.');
         await page.evaluate(()=>{testMap.finishEditingForHistory();testMap.setSelectedNodes([testMap.root]);});
         await page.waitForFunction(()=>document.querySelector('.mm-panel-style-heading').textContent==='Node style');
         assert.equal(await presetSelect.isVisible(),true);

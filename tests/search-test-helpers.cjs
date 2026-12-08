@@ -1,6 +1,8 @@
 const fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript');
 function load(file,deps={},globals={}){const module={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module,exports:module.exports,require:id=>id.endsWith('/grafts/model')?load('src/grafts/model.ts'):deps[id]||{},console,setTimeout,clearTimeout,...globals});return module.exports;}
 const constants=load('src/constants.ts'),styles=load('src/nodeStyles.ts');
+const textFormat=load('src/mindmap/text-format.ts');
+const textPresets=load('src/mindmap/text-presets.ts',{'../nodeStyles':styles,'./text-format':textFormat});
 const markdown=load('src/summary/markdown.ts',{'../nodeStyles':styles});
 const relations=load('src/relations/model.ts');
 const pages=load('src/pages/model.ts');
@@ -19,4 +21,4 @@ function fixture(raw){
  view.mindmap=map;view.searchNavigation=new navigation.SearchNavigation(view);return {view,map};
 }
 function state(raw,text,occurrence=0){let start=-1;for(let i=0;i<=occurrence;i++)start=raw.indexOf(text,start+1);return {match:{content:raw,matches:[[start,start+text.length]]}};}
-module.exports={load,View,markdown,relations,navigation,parsingView,fixture,state,constants,styles};
+module.exports={load,View,markdown,relations,navigation,parsingView,fixture,state,constants,styles,textPresets};

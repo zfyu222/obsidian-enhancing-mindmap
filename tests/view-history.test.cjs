@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { load } = require('./search-test-helpers.cjs');
+const { load, textPresets } = require('./search-test-helpers.cjs');
 const options = load('src/mindmap/view-history-options.ts');
 
 function fixture(ready = true) {
@@ -139,6 +139,7 @@ test('plugin persists history preferences, applies to all open maps, and skips n
     const Plugin = load('src/main.ts', {
         obsidian:{Plugin:class{}},
         './mindmap/view-history-options':options,
+        './mindmap/text-presets':textPresets,
         './nodeStyles':{normalizeNodeStyle:value=>value,normalizePresets:value=>value}
     }).default;
     const plugin=Object.create(Plugin.prototype);

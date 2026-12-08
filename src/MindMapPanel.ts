@@ -1,9 +1,15 @@
 import MindMap from './mindmap/mindmap';
 import { findPreset, effectiveNodeStyle, validPresetName, snapshotNodeStyle, LocalNodeStyle } from './nodeStyles';
-import { renderPresetColorPicker, renderNodeBoxControls } from './StylePresetSettings';
-import { editorSelection, applyEditorStyle } from './mindmap/text-format';
+import { renderPresetColorPicker, renderNodeBoxControls, renderTextPresetFields } from './StylePresetSettings';
+import { editorSelection, applyEditorStyle, selectEditorOffsets } from './mindmap/text-format';
+import { formatTextPreset, readTextStyle } from './mindmap/text-presets';
 import { t } from './lang/helpers';
 import KeywordHighlighter from './mindmap/keyword-highlights';
+
+type TextSelection = {node: any; text: string; start: number; end: number};
+type PresetSource =
+    | {kind: 'node'; node: any; style: ReturnType<typeof snapshotNodeStyle>}
+    | {kind: 'text'; selection: TextSelection; fields: ReturnType<typeof renderTextPresetFields>};
 
 /** Per-map inspector. Text selection and node selection have separate formatting paths. */
 export default class MindMapPanel {
@@ -12,25 +18,28 @@ export default class MindMapPanel {
     private status: HTMLElement;
     private heading: HTMLElement;
     private presetSection: HTMLElement;
+    private presetHeading: HTMLElement;
     private nodeWidth: HTMLInputElement;
     private autoWidth: HTMLButtonElement;
     private codeWrap: HTMLInputElement;
     private widthControls: HTMLElement;
     private fontSize: HTMLInputElement;
     private sizeTimer?: ReturnType<typeof setTimeout>;
-    private sizeDraft?: {nodes: any[]; editor?: any; text?: {node: any; text: string; start: number; end: number}; value: number | null};
+    private sizeDraft?: {nodes: any[]; editor?: any; text?: TextSelection; value: number | null};
     private reset: HTMLButtonElement;
     private color: ReturnType<typeof renderPresetColorPicker>;
     private box: ReturnType<typeof renderNodeBoxControls>;
     private buttons: Record<string,HTMLButtonElement> = {};
-    private textSelection?: {node: any; text: string; start: number; end: number};
+    private textSelection?: TextSelection;
     private pending = false;
     private savePreset: HTMLButtonElement;
     private presetForm: HTMLFormElement;
     private presetName: HTMLInputElement;
     private presetError: HTMLElement;
     private presetSubmit: HTMLButtonElement;
-    private presetSource?: {node: any; style: ReturnType<typeof snapshotNodeStyle>};
+    private presetCancel: HTMLButtonElement;
+    private presetFields: HTMLElement;
+    private presetSource?: PresetSource;
     private savingPreset = false;
     private doc: Document;
     private updateKeywords?: () => void;
@@ -94,33 +103,33 @@ export default class MindMapPanel {
         this.reset = document.createElement('button'); this.reset.type = 'button'; this.reset.textContent = t('Clear local node style');
         this.reset.addEventListener('click', () => { this.cancelFontSize(); map.applyLocalNodeStyle(); map.focusAfterHistory(); }); section.appendChild(this.reset);
         this.presetSection = document.createElement('section'); this.presetSection.className = 'mm-panel-presets'; this.element.appendChild(this.presetSection);
-        const presetLabel = document.createElement('h4'); presetLabel.textContent = t('Node style preset'); this.presetSection.appendChild(presetLabel);
-        this.select = document.createElement('select'); this.select.setAttribute('aria-label', t('Node style preset')); this.presetSection.appendChild(this.select);
+        this.presetHeading = document.createElement('h4'); this.presetSection.appendChild(this.presetHeading);
+        this.select = document.createElement('select'); this.presetSection.appendChild(this.select);
         this.select.addEventListener('change', () => {
-            if (this.textSelection || this.select.value === '__mixed__') return;
+            if (this.pending || map.isComposing) return;
             this.cancelFontSize();
+            if (this.textSelection) {
+                const preset = map.view?.plugin?.settings.textStylePresets?.find(p => p.name === this.select.value);
+                this.select.value = '';
+                if (preset) this.applyTextStyle(this.textSelection, (text, start, end) => formatTextPreset(text, start, end, preset));
+                return;
+            }
+            if (this.select.value === '__mixed__') return;
             map.applyStylePreset(this.select.value || undefined); map.focusAfterHistory();
         });
-        this.savePreset = document.createElement('button'); this.savePreset.type = 'button'; this.savePreset.textContent = t('Save node style as preset');
+        this.savePreset = document.createElement('button'); this.savePreset.type = 'button';
         this.savePreset.addEventListener('mousedown', event => event.preventDefault());
-        this.savePreset.addEventListener('click', () => {
-            const nodes = map.getSelectedNodes();
-            if (this.textSelection || nodes.length !== 1 || map.isComposing) return;
-            const draft = this.sizeDraft; this.cancelFontSize();
-            if (draft && this.sameSizeContext(draft)) this.apply('fontSize', draft.value, true);
-            map.finishEditingForHistory();
-            this.presetSource = {node: nodes[0], style: snapshotNodeStyle(nodes[0], map.setting.nodeStylePresets || [], map.setting.defaultNodeStyle)};
-            this.presetForm.hidden = false; this.presetError.textContent = ''; this.presetName.value = ''; this.presetName.focus();
-        });
+        this.savePreset.addEventListener('click', () => this.beginPreset());
         this.presetSection.appendChild(this.savePreset);
         this.presetForm = document.createElement('form'); this.presetForm.className = 'mm-panel-save-preset'; this.presetForm.hidden = true;
         const nameLabel = document.createElement('label'); nameLabel.textContent = t('Preset name'); this.presetForm.appendChild(nameLabel);
         this.presetName = document.createElement('input'); this.presetName.type = 'text'; this.presetName.maxLength = 80;
         this.presetName.setAttribute('aria-label', t('New preset name')); nameLabel.appendChild(this.presetName);
+        this.presetFields = document.createElement('div'); this.presetForm.appendChild(this.presetFields);
         this.presetError = document.createElement('p'); this.presetError.className = 'mm-preset-error'; this.presetError.setAttribute('role','alert'); this.presetForm.appendChild(this.presetError);
         this.presetSubmit = document.createElement('button'); this.presetSubmit.type = 'submit'; this.presetSubmit.textContent = t('Save preset'); this.presetForm.appendChild(this.presetSubmit);
-        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = t('Cancel saving preset');
-        cancel.addEventListener('click', () => { this.presetForm.hidden = true; this.presetSource = undefined; map.focusAfterHistory(); }); this.presetForm.appendChild(cancel);
+        this.presetCancel = document.createElement('button'); this.presetCancel.type = 'button'; this.presetCancel.textContent = t('Cancel saving preset');
+        this.presetCancel.addEventListener('click', () => this.closePreset(true)); this.presetForm.appendChild(this.presetCancel);
         this.presetForm.addEventListener('submit', event => { event.preventDefault(); void this.createPreset(); });
         this.presetSection.appendChild(this.presetForm);
         const settings = document.createElement('button'); settings.type = 'button'; settings.textContent = t('Manage style presets');
@@ -199,13 +208,73 @@ export default class MindMapPanel {
             if (draft && this.sameSizeContext(draft)) this.apply('fontSize', draft.value, true);
         }, 500);
     };
+    private beginPreset() {
+        const nodes = this.map.getSelectedNodes(), saved = this.textSelection;
+        if (this.pending || this.savingPreset || this.map.isComposing || (!saved && nodes.length !== 1)) return;
+        const draft = this.sizeDraft;
+        const draftSize = draft && this.sameSizeContext(draft) ? draft.value : undefined;
+        this.cancelFontSize();
+        this.presetFields.textContent = '';
+        if (saved) {
+            const style = readTextStyle(saved.text, saved.start, saved.end);
+            if (draftSize !== undefined) style.fontSize = draftSize ?? undefined;
+            this.presetSource = {kind: 'text', selection: saved, fields: renderTextPresetFields(this.presetFields, style)};
+        } else {
+            if (draftSize !== undefined) this.apply('fontSize', draftSize, true);
+            this.map.finishEditingForHistory();
+            this.presetSource = {kind: 'node', node: nodes[0], style: snapshotNodeStyle(nodes[0], this.map.setting.nodeStylePresets || [], this.map.setting.defaultNodeStyle)};
+        }
+        this.presetForm.hidden = false; this.presetError.textContent = ''; this.presetName.value = ''; this.presetName.focus();
+    }
+    private matchesTextSelection(saved: TextSelection) {
+        const selection = this.textSelection;
+        return !!selection && selection.node === saved.node && selection.text === saved.text &&
+            selection.start === saved.start && selection.end === saved.end && saved.node.data.isEdit &&
+            this.map.getNodeById(saved.node.getId()) === saved.node &&
+            saved.node.contentEl.innerText.replace(/\r\n/g, '\n') === saved.text;
+    }
+    private closePreset(focus = false) {
+        const source = this.presetSource;
+        this.presetForm.hidden = true; this.presetSource = undefined;
+        this.presetFields.textContent = '';
+        if (!focus) return;
+        if (source?.kind === 'text' && this.matchesTextSelection(source.selection)) {
+            const {node, start, end} = source.selection;
+            node.contentEl.focus({preventScroll: true});
+            selectEditorOffsets(node.contentEl, start, end);
+        } else this.map.focusAfterHistory();
+    }
     private async createPreset() {
         const source = this.presetSource, plugin = this.map.view?.plugin;
         if (!source || !plugin || this.savingPreset || this.map.isComposing) return;
         const name = this.presetName.value.trim();
+        if (!validPresetName(name)) { this.presetError.textContent = t('Invalid preset name'); return; }
+        if (source.kind === 'text') {
+            if (!this.matchesTextSelection(source.selection)) { this.closePreset(); return; }
+            const style = source.fields.read();
+            if (!style) { this.presetError.textContent = t('Invalid preset values'); return; }
+            this.savingPreset = true;
+            source.fields.element.disabled = this.presetName.disabled = this.presetSubmit.disabled = this.presetCancel.disabled = true;
+            try {
+                const written = await plugin.updateTextPresets(current => current.some(item => item.name === name) ?
+                    undefined : [...current, {name, ...style}]);
+                if (!written) this.presetError.textContent = t('Invalid preset name');
+                else if (this.presetSource === source) {
+                    const matches = this.matchesTextSelection(source.selection);
+                    this.closePreset(matches);
+                    if (matches) this.applyTextStyle(source.selection, (text, start, end) => formatTextPreset(text, start, end, style));
+                }
+            } catch (_) { this.presetError.textContent = t('Unable to save presets'); }
+            finally {
+                this.savingPreset = false;
+                source.fields.element.disabled = this.presetName.disabled = this.presetSubmit.disabled = this.presetCancel.disabled = false;
+                this.update();
+            }
+            return;
+        }
         const presets = plugin.settings.nodeStylePresets || [];
-        if (!validPresetName(name) || findPreset(presets, name)) { this.presetError.textContent = t('Invalid preset name'); return; }
-        if (this.map.getNodeById(source.node.getId()) !== source.node) { this.presetForm.hidden = true; this.presetSource = undefined; return; }
+        if (findPreset(presets, name)) { this.presetError.textContent = t('Invalid preset name'); return; }
+        if (this.map.getNodeById(source.node.getId()) !== source.node) { this.closePreset(); return; }
         this.savingPreset = true; this.presetSubmit.disabled = true;
         plugin.settings.nodeStylePresets = [...presets, {name, ...source.style}];
         try {
@@ -216,7 +285,7 @@ export default class MindMapPanel {
                 this.map.setting.nodeStylePresets = plugin.settings.nodeStylePresets;
                 this.map.applyStylePreset(name); this.map.focusAfterHistory();
             }
-            this.presetForm.hidden = true; this.presetSource = undefined;
+            this.closePreset();
         } catch (_) {
             plugin.settings.nodeStylePresets = presets;
             this.presetError.textContent = t('Unable to save presets');
@@ -239,15 +308,21 @@ export default class MindMapPanel {
         }
         this.update();
     };
+    private applyTextStyle(saved: TextSelection, style: Parameters<typeof applyEditorStyle>[3], focusSize = false) {
+        this.pending = true;
+        const started = applyEditorStyle(this.map, saved.node, saved, style, () => {
+            this.pending = false; this.selectionChange();
+            if (focusSize) this.fontSize.focus({preventScroll: true});
+        });
+        if (!started) { this.pending = false; this.selectionChange(); }
+    }
     private apply(key: string, value?: any, keepSizeFocus = false) {
         if (this.pending || this.map.isComposing) return;
         const saved = this.textSelection;
         const focusSize = keepSizeFocus && this.doc.activeElement === this.fontSize;
         if (saved) {
             const style = key === 'color' ? (value || 'default') : key === 'fontSize' ? 'size:' + (value ?? 'default') : key;
-            this.pending = true;
-            const started = applyEditorStyle(this.map, saved.node, saved, style, () => { this.pending = false; this.selectionChange(); if (focusSize) this.fontSize.focus({preventScroll: true}); });
-            if (!started) { this.pending = false; this.selectionChange(); }
+            this.applyTextStyle(saved, style, focusSize);
         } else {
             const nodes = this.map.getSelectedNodes();
             if (!nodes.length) return;
@@ -264,15 +339,22 @@ export default class MindMapPanel {
         if (this.textSelection && (!this.textSelection.node.data.isEdit || this.map.getNodeById(this.textSelection.node.getId()) !== this.textSelection.node)) this.textSelection = undefined;
         if (this.sizeDraft && !this.sameSizeContext(this.sizeDraft)) this.cancelFontSize();
         const saved = this.textSelection;
+        const textPresets = this.map.view?.plugin?.settings.textStylePresets || [];
         const textMode = !!saved;
         const disabled = this.map.isComposing || (textMode ? false : !nodes.length);
         this.heading.textContent = t(textMode ? 'Selected text style' : 'Node style');
         this.status.textContent = textMode ? t('Only selected text is affected') : nodes.length ? t('Selected nodes') + ': ' + nodes.length : t('Select a node to style');
-        this.presetSection.hidden = textMode; this.select.disabled = textMode || !nodes.length; this.reset.hidden = textMode; this.reset.disabled = disabled;
-        this.savePreset.disabled = disabled || textMode || nodes.length !== 1 || !this.map.view?.plugin || this.savingPreset;
-        this.savePreset.title = nodes.length !== 1 ? t('Select one node to save preset') : t('Save node style as preset');
-        if (this.presetSource && (textMode || nodes.length !== 1 || nodes[0] !== this.presetSource.node)) {
-            this.presetForm.hidden = true; this.presetSource = undefined;
+        const presetLabel = t(textMode ? 'Text style preset' : 'Node style preset');
+        this.presetHeading.textContent = presetLabel; this.select.setAttribute('aria-label', presetLabel);
+        this.select.disabled = disabled || (textMode && !textPresets.length); this.reset.hidden = textMode; this.reset.disabled = disabled;
+        this.savePreset.textContent = t(textMode ? 'Save text style as preset' : 'Save node style as preset');
+        this.savePreset.disabled = disabled || (saved ? !saved.text.slice(saved.start, saved.end).trim() : nodes.length !== 1) ||
+            !this.map.view?.plugin || this.savingPreset;
+        this.savePreset.title = !textMode && nodes.length !== 1 ? t('Select one node to save preset') : this.savePreset.textContent;
+        if (this.presetSource) {
+            const valid = this.presetSource.kind === 'text' ? this.matchesTextSelection(this.presetSource.selection) :
+                !textMode && nodes.length === 1 && nodes[0] === this.presetSource.node;
+            if (!valid) this.closePreset();
         }
         this.color.setDisabled(disabled); this.fontSize.disabled = disabled;
         const styles = nodes.map(node => effectiveNodeStyle(node, presets, this.map.setting.defaultNodeStyle));
@@ -331,13 +413,18 @@ export default class MindMapPanel {
             } else if (styles.length) pressed = styles.every(s => !!(s as any)[key]) ? 'true' : styles.some(s => !!(s as any)[key]) ? 'mixed' : 'false';
             button.setAttribute('aria-pressed', pressed);
         }
-        const values = new Set(nodes.map(node => findPreset(presets,node.data.stylePreset)?.name || node.data.stylePreset || ''));
-        const mixed = values.size > 1, value = values.values().next().value || '';
         this.select.textContent = '';
         const option = (value: string, text: string) => { const el=document.createElement('option'); el.value=value; el.textContent=text; this.select.appendChild(el); };
-        option('',t('No preset')); presets.forEach(p=>option(p.name,p.name));
-        if (mixed) option('__mixed__',t('Mixed presets')); else if (value && !findPreset(presets,value)) option(value,t('Missing preset')+': '+value);
-        this.select.value = mixed ? '__mixed__' : value;
+        if (textMode) {
+            option('', t(textPresets.length ? 'Apply text preset' : 'No text presets'));
+            textPresets.forEach(preset => option(preset.name, preset.name));
+        } else {
+            const values = new Set(nodes.map(node => findPreset(presets,node.data.stylePreset)?.name || node.data.stylePreset || ''));
+            const mixed = values.size > 1, value = values.values().next().value || '';
+            option('',t('No preset')); presets.forEach(p=>option(p.name,p.name));
+            if (mixed) option('__mixed__',t('Mixed presets')); else if (value && !findPreset(presets,value)) option(value,t('Missing preset')+': '+value);
+            this.select.value = mixed ? '__mixed__' : value;
+        }
     };
     toggle() { this.element.hidden = !this.element.hidden; if (this.element.hidden) this.cancelFontSize(); }
     destroy() {
