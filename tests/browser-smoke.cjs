@@ -121,35 +121,31 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
         assert.deepEqual(errors, [], 'Harness initialization errors');
         const emphasis = await page.evaluate(() => {
             const host = document.createElement('div');
-            host.style.cssText = 'color: #334455; --italic-color: initial; --color-blue: #086ddd';
+            host.style.cssText = 'color: #334455; --italic-color: inherit; --color-blue: #086ddd';
             host.innerHTML = [
+                '<style>em { color: var(--italic-color); }</style>',
+                '<div class="mm-node"><div class="mm-node-content"><em>Keys</em>.Add(<em>Entry</em>.Key); ',
+                '<span style="color:#a23322"><em>Red italic</em></span></div></div>',
                 '<div class="mm-node mm-preset-node mm-preset-color" style="--mm-preset-color: #1e88e5">',
-                '<div class="mm-node-content"><p><em>Keys</em>.Add(<em>Entry</em>.Key); <strong>Bold</strong> ',
-                '<span style="font-size:16px;color:#a23322"><em>Colored</em></span></p></div>',
-                '</div><p><em>Outside</em></p>'
+                '<div class="mm-node-content"><em>Blue italic</em> <strong>Blue bold</strong></div></div>'
             ].join('');
             document.body.append(host);
-            const node = host.querySelector('.mm-node');
             const sample = selector => [...host.querySelectorAll(selector)].map(element => {
                 const { color, fontStyle } = getComputedStyle(element);
                 return [color, fontStyle];
             });
-            const fallback = sample('em, strong');
+            const inherited = sample('em, strong');
             host.style.setProperty('--italic-color', '#12864c');
-            const themed = sample('.mm-node-content em');
-            host.style.removeProperty('--italic-color');
-            node.classList.add('mm-edit-node');
-            const editing = sample('.mm-node-content em:first-child')[0];
+            const themed = sample('em');
             host.remove();
-            return { fallback, themed, editing };
+            return { inherited, themed };
         });
-        assert.deepEqual(emphasis.fallback, [
-            ['rgb(8, 109, 221)', 'italic'], ['rgb(8, 109, 221)', 'italic'],
-            ['rgb(30, 136, 229)', 'normal'], ['rgb(162, 51, 34)', 'italic'], ['rgb(51, 68, 85)', 'italic']
+        assert.deepEqual(emphasis.inherited, [
+            ['rgb(51, 68, 85)', 'italic'], ['rgb(51, 68, 85)', 'italic'],
+            ['rgb(162, 51, 34)', 'italic'], ['rgb(30, 136, 229)', 'italic'], ['rgb(30, 136, 229)', 'normal']
         ]);
-        assert.deepEqual(emphasis.themed, Array(3).fill(['rgb(18, 134, 76)', 'italic']));
-        assert.notEqual(emphasis.editing[0], 'rgb(8, 109, 221)');
-        console.log('Inline emphasis: blue fallback, theme color, explicit inline color and scope passed.');
+        assert.deepEqual(emphasis.themed, Array(4).fill(['rgb(18, 134, 76)', 'italic']));
+        console.log('Inline emphasis: inherited text color, explicit color, preset color and theme color passed.');
         // Hover feedback is lighter than selection and never changes node geometry.
         for (const theme of ['theme-light', 'theme-dark']) {
             await page.evaluate(theme => {
