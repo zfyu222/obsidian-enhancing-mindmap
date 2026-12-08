@@ -25,6 +25,7 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
 (async () => {
     const browser = await chromium.launch({ headless: true, ...(process.argv[3] ? { channel: process.argv[3] } : {}) });
     try {
+        await require('./wheel-zoom-browser.cjs')({browser, code});
         const page = await browser.newPage({ viewport: { width: 1100, height: 620 } });
         page.setDefaultTimeout(15000);
         const errors = [];
@@ -111,7 +112,7 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
                 map.containerEL.before(host);host.append(map.containerEL);
                 map.containerEL.className='mm-viewport';map.containerEL.style.cssText='margin:0;width:auto;height:auto;border:0';
                 map.emit=MindMap.prototype.emit;
-                map.mindScale=100;map.scalePointer=[];map.setting={canvasSize:1200};
+                map.mindScale=100;map.setting={canvasSize:1200};
                 window.toolbar=new MindMapToolbar(map,host);
             };
             window.snapshot=()=>({selected:map.getSelectedNodes().map(n=>n.getId()),roots:map.getSelectedRoots().map(n=>n.getId()),children:map.root.children.map(n=>n.getId()),target:target.children.map(n=>n.getId()),scroll:[map.containerEL.scrollLeft,map.containerEL.scrollTop],undos:map.exec.history.undos.length});

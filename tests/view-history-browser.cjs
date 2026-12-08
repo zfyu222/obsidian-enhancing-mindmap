@@ -24,7 +24,7 @@ module.exports = async ({ browser, definitions, screenshotDir }) => {
             Object.assign(window,{ViewHistory,normalizeViewHistoryOptions,renderViewHistorySettings});
             const map = Object.create(MindMap.prototype);
             Object.assign(map, {
-                root: {}, mindScale: 100, scalePointer: [], setting: {},
+                root: {}, mindScale: 100, setting: {},
                 appEl: document.querySelector('#canvas'), containerEL: document.querySelector('#viewport'),
                 exec: {history:{undos:[],redos:[]}},
                 getSelectedRoots: () => [], getSelectedNodes: () => [],
@@ -55,8 +55,8 @@ module.exports = async ({ browser, definitions, screenshotDir }) => {
         await page.evaluate(() => record());
         assert.equal(await tool('viewForward').isDisabled(), false);
         await tool('viewForward').click(); close(await page.evaluate(() => position()), second);
-        // Arbitrary transform origin and zoom must restore in both directions.
-        await page.evaluate(() => {map.scalePointer=[3200,2700];map.scale(160);map.containerEL.scrollLeft+=700;map.containerEL.scrollTop+=350;});
+        // A cursor-anchored zoom from an arbitrary origin must restore in both directions.
+        await page.evaluate(() => {map.setScaleOrigin(3200,2700);map.scale(130);map.scale(160,{clientX:330,clientY:280});map.containerEL.scrollLeft+=700;map.containerEL.scrollTop+=350;});
         await page.waitForTimeout(50);
         await page.evaluate(() => record());
         const zoomed = await page.evaluate(() => position());

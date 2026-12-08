@@ -17,9 +17,10 @@ function fixture(ready = true) {
         removeEventListener(name, fn) { if (listeners.get(name) === fn) listeners.delete(name); }
     };
     const map = {
-        root: ready ? {} : null, containerEL: viewport, mindScale: 100, scalePointer: [], setting: {},
+        root: ready ? {} : null, containerEL: viewport, mindScale: 100, setting: {},
         appEl: { getBoundingClientRect() { return { left: 27 - viewport.scrollLeft, top: 47 - viewport.scrollTop }; } },
         emit() { events++; },
+        setScaleOrigin() {},
         scale(scale) { this.mindScale = scale; history.changed(); }
     };
     const history = new History(map);

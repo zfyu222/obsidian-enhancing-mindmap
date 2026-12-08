@@ -100,7 +100,7 @@ export default class ViewHistory {
         viewport.style.scrollBehavior = 'auto';
         // Normalize the zoom origin; center coordinates remain valid across origins
         // and viewport resizes (e.g. opening the side panel or rotating a phone).
-        this.map.scalePointer = [0, 0];
+        this.map.setScaleOrigin(0, 0);
         this.map.scale(position.scale);
         const current = this.capture();
         viewport.scrollLeft += (position.x - current.x) * position.scale / 100;

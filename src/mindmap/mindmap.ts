@@ -87,7 +87,7 @@ export default class MindMap {
     colors: string[] = [];
     _dragNode: INode;
     exec: Exec;
-    scalePointer: number[] = [];
+    private zoomOffset?: { x: number; y: number };
     mindScale = 100;
     timeOut: any = null;
     _indicateDom:HTMLElement;
@@ -177,7 +177,7 @@ export default class MindMap {
         this.compositionEnd = this.compositionEnd.bind(this);
 
         this.appKeydown = this.appKeydown.bind(this);
-        this.appMousewheel = this.appMousewheel.bind(this);
+        this.appWheel = this.appWheel.bind(this);
         this.appMouseMove = this.appMouseMove.bind(this);
 
         this.appMouseDown = this.appMouseDown.bind(this);
@@ -369,7 +369,7 @@ export default class MindMap {
         document.addEventListener('keydown', this.appKeydown, true);
         document.addEventListener('compositionstart',this.compositionStart)
         document.addEventListener('compositionend',this.compositionEnd)
-        document.body.addEventListener('mousewheel', this.appMousewheel);
+        this.containerEL.addEventListener('wheel', this.appWheel, { passive: false });
 
         if(Platform.isDesktop){
             this.appEl.addEventListener('mousedown', this.appMouseDown);
@@ -405,7 +405,7 @@ export default class MindMap {
         document.removeEventListener('compositionstart',this.compositionStart)
         document.removeEventListener('compositionend',this.compositionEnd)
 
-        document.body.removeEventListener('mousewheel', this.appMousewheel);
+        this.containerEL.removeEventListener('wheel', this.appWheel);
 
         if(Platform.isDesktop){
             this.appEl.removeEventListener('mousedown', this.appMouseDown);
@@ -1996,15 +1996,6 @@ export default class MindMap {
                 if (node.isShow() && intersectsRect(bounds, box) && intersectsRect(rect, box)) selected.push(node);
             });
             this.setSelectedNodes([...this._selectionBase, ...selected], undefined, false);
-            return;
-        }
-        const target = evt.target as HTMLElement;
-        if (!target || !this.appEl.contains(target)) return;
-        this.scalePointer = [evt.offsetX, evt.offsetY];
-        const element = target.closest('.mm-node');
-        if (element) {
-            const node = this.getNodeById(element.getAttribute('data-id'));
-            if (node) { const box = node.getBox(); this.scalePointer = [box.x + box.width / 2, box.y + box.height / 2]; }
         }
     }
 
@@ -2119,29 +2110,14 @@ export default class MindMap {
         }
     }
 
-    appMousewheel(evt: any) {
-        // if(!evt) evt = window.event;
-        var ctrlKey = evt.ctrlKey || evt.metaKey;
-        var delta;
-        if (evt.wheelDelta) {
-            //IE、chrome  -120
-            delta = evt.wheelDelta / 120;
-        } else if (evt.detail) {
-            //FF 3
-            delta = -evt.detail / 3;
-        }
-
-        if (delta) {
-            if (delta < 0) {
-                if (ctrlKey) {
-                    this.setScale("down");
-                }
-            } else {
-                if (ctrlKey) {
-                    this.setScale("up");
-                }
-            }
-        }
+    appWheel(evt: WheelEvent) {
+        if (evt.defaultPrevented || !(evt.ctrlKey || evt.metaKey)) return;
+        const unit = evt.deltaMode === WheelEvent.DOM_DELTA_PAGE ? this.containerEL.clientHeight :
+            evt.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+        const delta = evt.deltaY * unit;
+        if (!delta) return;
+        evt.preventDefault();
+        this.scale(this.mindScale * Math.pow(1.1, -delta / 100), evt);
     }
 
     clearNode() {
@@ -2658,16 +2634,19 @@ export default class MindMap {
     }
 
     _setMindScalePointer(node: INode) {
-        this.scalePointer = [];
-        // var root = this.root;
         if (node) {
             var rbox = node.getBox();
-            this.scalePointer.push(rbox.x + rbox.width / 2, rbox.y + rbox.height / 2);
+            this.setScaleOrigin(rbox.x + rbox.width / 2, rbox.y + rbox.height / 2);
             if(!node.isSelect){
                 this.clearSelectNode();
                 node.select();
             }
         }
+    }
+
+    setScaleOrigin(x: number, y: number) {
+        this.appEl.style.transformOrigin = `${x}px ${y}px`;
+        this.zoomOffset = undefined;
     }
 
     getTreeMarkdown() {
@@ -2677,21 +2656,26 @@ export default class MindMap {
     getMarkdown() {
         return [this.getTreeMarkdown(), this.relations?.markdown(), this.grafts?.markdown(), this.summaries?.markdown()].filter(Boolean).join('\n\n');
     }
-    scale(num: number) {
-        if (num < 20) {
-            num = 20;
-        }
-        if (num > 300) {
-            num = 300;
+    scale(num: number, pointer?: { clientX: number; clientY: number }) {
+        num = Math.max(20, Math.min(300, num));
+        if (pointer) {
+            if (num === this.mindScale) return;
+            const rect = this.appEl.getBoundingClientRect();
+            const [originX, originY] = getComputedStyle(this.appEl).transformOrigin.split(' ').map(parseFloat);
+            const x = (pointer.clientX - rect.left) * 100 / this.mindScale;
+            const y = (pointer.clientY - rect.top) * 100 / this.mindScale;
+            const scaleChange = (num - this.mindScale) / 100;
+            // Offset the movement around the CSS origin so the canvas point under the cursor stays put.
+            this.zoomOffset = {
+                x: (this.zoomOffset?.x ?? 0) + (originX - x) * scaleChange,
+                y: (this.zoomOffset?.y ?? 0) + (originY - y) * scaleChange
+            };
         }
         this.mindScale = num;
+        const offset = this.zoomOffset;
+        const translation = offset ? `translate(${offset.x}px, ${offset.y}px) ` : '';
+        this.appEl.style.transform = `${translation}scale(${num / 100})`;
         this.emit('toolbarChange');
-        if (this.scalePointer.length) {
-            this.appEl.style.transformOrigin = `${this.scalePointer[0]}px ${this.scalePointer[1]}px`;
-            this.appEl.style.transform = "scale(" + this.mindScale / 100 + ")";
-        } else {
-            this.appEl.style.transform = "scale(" + this.mindScale / 100 + ")";
-        }
         this.viewHistory?.changed();
     }
 
@@ -2708,7 +2692,7 @@ export default class MindMap {
         }
 
         this.timeOut = setTimeout(() => {
-            new Notice(`${n} %`);
+            new Notice(`${Math.round(this.mindScale)} %`);
         }, 600);
     }
 

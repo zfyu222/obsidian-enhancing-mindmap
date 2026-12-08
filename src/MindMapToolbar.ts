@@ -35,7 +35,7 @@ export default class MindMapToolbar {
     this.buttons.zoomOut.disabled = !ready || map.mindScale <= 20;
     this.buttons.zoomIn.disabled = !ready || map.mindScale >= 300;
     this.buttons.reset.disabled = !ready;
-    this.buttons.reset.textContent = `${map.mindScale}%`;
+    this.buttons.reset.textContent = `${Math.round(map.mindScale)}%`;
     this.buttons.center.disabled = !ready;
   };
 
