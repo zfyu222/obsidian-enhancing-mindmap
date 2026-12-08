@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 module.exports = async ({ browser, code }) => {
     const page = await browser.newPage({ viewport: { width: 1100, height: 620 } });
@@ -6,7 +8,7 @@ module.exports = async ({ browser, code }) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     try {
-        await page.setContent(`<style>
+        await page.setContent(`<style>${fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8')}
         .viewport { position: absolute; top: 70px; height: 470px; overflow: auto; border: 2px solid; }
         #first { left: 24px; width: 800px; } #second { left: 860px; width: 200px; }
         .mm-node { position: absolute; left: 2100px; top: 1700px; padding: 16px; }
@@ -93,11 +95,22 @@ module.exports = async ({ browser, code }) => {
         const minGeometry = await page.evaluate(() => zoomGeometry());
         await nativeWheel(100, true);
         assert.deepEqual(await page.evaluate(() => zoomGeometry()), minGeometry);
+
+        await page.evaluate(() => {
+            map.setScaleOrigin(3100, 2500);
+            map.scale(150);
+            map.containerEL.scrollTo(100000, 100000);
+        });
+        const edgeScroll = await page.evaluate(() => [map.containerEL.scrollLeft, map.containerEL.scrollTop]);
+        const edgeZoom = await anchored(blankPoint, () => nativeWheel(100, true));
+        assert.ok(edgeZoom < 150);
+        assert.deepEqual(await page.evaluate(() => [map.containerEL.scrollLeft, map.containerEL.scrollTop]), edgeScroll);
         await page.evaluate(() => map.removeEvent());
+        assert.equal(await page.locator('.mm-zoom-scroll-extent').count(), 0);
         await nativeWheel(-100, false);
-        assert.equal(await page.evaluate(() => map.mindScale), 20);
+        assert.equal(await page.evaluate(() => map.mindScale), edgeZoom);
         await page.keyboard.up('Control');
-        console.log('Wheel zoom: native Ctrl wheel, nested node and blank anchors, fine Cmd delta, pane scope, normal scrolling, limits and listener cleanup passed.');
+        console.log('Wheel zoom: native Ctrl wheel, nested node and blank anchors, fine Cmd delta, pane scope, normal scrolling, zoom and scroll limits, and listener cleanup passed.');
     } finally {
         await page.close();
     }

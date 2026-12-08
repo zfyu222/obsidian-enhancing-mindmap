@@ -321,6 +321,14 @@
   overflow: auto;
 }
 
+.mm-zoom-scroll-extent {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .mm-mindmap {
   color: #666;
   font-size: 16px;

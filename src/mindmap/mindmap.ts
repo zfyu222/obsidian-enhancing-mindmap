@@ -88,6 +88,7 @@ export default class MindMap {
     _dragNode: INode;
     exec: Exec;
     private zoomOffset?: { x: number; y: number };
+    private zoomScrollExtent?: HTMLElement;
     mindScale = 100;
     timeOut: any = null;
     _indicateDom:HTMLElement;
@@ -406,6 +407,8 @@ export default class MindMap {
         document.removeEventListener('compositionend',this.compositionEnd)
 
         this.containerEL.removeEventListener('wheel', this.appWheel);
+        this.zoomScrollExtent?.remove();
+        this.zoomScrollExtent = undefined;
 
         if(Platform.isDesktop){
             this.appEl.removeEventListener('mousedown', this.appMouseDown);
@@ -2647,6 +2650,8 @@ export default class MindMap {
     setScaleOrigin(x: number, y: number) {
         this.appEl.style.transformOrigin = `${x}px ${y}px`;
         this.zoomOffset = undefined;
+        this.zoomScrollExtent?.remove();
+        this.zoomScrollExtent = undefined;
     }
 
     getTreeMarkdown() {
@@ -2656,6 +2661,21 @@ export default class MindMap {
     getMarkdown() {
         return [this.getTreeMarkdown(), this.relations?.markdown(), this.grafts?.markdown(), this.summaries?.markdown()].filter(Boolean).join('\n\n');
     }
+
+    private preserveZoomScrollExtent() {
+        const viewport = this.containerEL;
+        const right = Math.abs(viewport.scrollLeft) + viewport.clientWidth;
+        const bottom = viewport.scrollTop + viewport.clientHeight;
+        if (!this.zoomScrollExtent) {
+            this.zoomScrollExtent = viewport.ownerDocument.createElement('span');
+            this.zoomScrollExtent.className = 'mm-zoom-scroll-extent';
+            viewport.appendChild(this.zoomScrollExtent);
+        }
+        // Retain the visible right and bottom edges when the transformed canvas shrinks.
+        this.zoomScrollExtent.style.insetInlineStart = `${right - 1}px`;
+        this.zoomScrollExtent.style.top = `${bottom - 1}px`;
+    }
+
     scale(num: number, pointer?: { clientX: number; clientY: number }) {
         num = Math.max(20, Math.min(300, num));
         if (pointer) {
@@ -2670,6 +2690,7 @@ export default class MindMap {
                 x: (this.zoomOffset?.x ?? 0) + (originX - x) * scaleChange,
                 y: (this.zoomOffset?.y ?? 0) + (originY - y) * scaleChange
             };
+            if (scaleChange < 0) this.preserveZoomScrollExtent();
         }
         this.mindScale = num;
         const offset = this.zoomOffset;
