@@ -9,7 +9,7 @@ fs.mkdirSync(screenshotDir, { recursive: true });
 const source = ts.createSourceFile('main.js', fs.readFileSync(`${repo}/main.js`, 'utf8'), ts.ScriptTarget.Latest, true);
 const definitions = new Map();
 function visit(node) {
-    if (ts.isVariableDeclaration(node) && ['START','END','PAGE_PREFIX','PAGE_PATTERN','ID_PATTERN','MAX_NAME','textEmphasisMarkers'].includes(node.name.getText(source))) definitions.set(node.name.getText(source), 'const ' + node.getText(source) + ';');
+    if (ts.isVariableDeclaration(node) && ['START','END','PAGE_PREFIX','PAGE_PATTERN','ID_PATTERN','MAX_NAME','textStyleKeys','textEmphasisMarkers','textPresetSpanPattern'].includes(node.name.getText(source))) definitions.set(node.name.getText(source), 'const ' + node.getText(source) + ';');
     if ((ts.isClassDeclaration(node) || ts.isFunctionDeclaration(node)) && node.name) definitions.set(node.name.text, node.getText(source));
     ts.forEachChild(node, visit);
 }
@@ -22,7 +22,9 @@ names.push('keywordMatches','keywordSpans','keywordTextColor','KeywordHighlighte
 names.push('ViewHistory');
 names.push('normalizeViewHistoryOptions','renderViewHistorySettings');
 names.push('branchDashArray');
-names.push('textEmphasisMarkers', 'spanTextStyle', 'containingSpanStyle', 'readTextStyle', 'normalizeTextStyle', 'formatTextPreset', 'renderTextPresetFields', 'renderTextPresetSettings');
+names.push('textStyleKeys', 'textEmphasisMarkers', 'textPresetSpanPattern', 'spanTextStyle', 'referenceTag', 'readSpanWrapper', 'balancedSpans', 'unwrapTextSelection',
+    'containingSpanStyle', 'readTextStyle', 'normalizeTextStyle', 'remainingWrapper', 'formatTextPreset', 'textPresetStyles',
+    'renderTextPresetFields', 'renderTextPresetSettings');
 const code = names.map(name => { assert.ok(definitions.has(name), name); return definitions.get(name); }).join('\n');
 (async () => {
     const browser = await chromium.launch({ headless: true, ...(process.argv[3] ? { channel: process.argv[3] } : {}) });
@@ -42,7 +44,10 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
             const cmd = { AddNode, ChangeNodeText, RemoveNodes, MoveNodes, PasteNode, CollapseNode, ExpandNode };
             const randomColor = () => '#90a4bc';
             const t = text => text;
-            const obsidian = { Notice: class { constructor(message) { window.lastNotice = message; } }, MarkdownRenderer: { renderMarkdown: async (text, element) => { element.textContent = text; } },
+            const obsidian = { Notice: class { constructor(message) { window.lastNotice = message; } }, MarkdownRenderer: { renderMarkdown: async (text, element) => {
+                if (text.includes('<span data-mm-text-preset=')) element.innerHTML = text;
+                else element.textContent = text;
+            } },
                 Menu: class { constructor() { this.items = []; } addItem(build) { const item = { title: '', setTitle(value) { item.title = value; return item; }, setIcon() { return item; }, onClick(fn) { item.fn = fn; return item; } }; build(item); this.items.push(item); return this; } showAtMouseEvent() { window.lastMenu = this.items; } } };
             const MindMapView = class {};
             const ProdNode = ${Array.from(definitions.values()).find(text => text.includes('select(preserveSelection = false)'))};
@@ -107,7 +112,7 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
             map.appEl.addEventListener('contextmenu',e=>{map.appContextMenu(e);window.lastContextPrevented=e.defaultPrevented;},true);
             HTMLElement.prototype.hasClass=function(c){return this.classList.contains(c)};
             window.testMap=map;window.testNodes={a,child,b,target};
-            Object.assign(window,{SearchNavigation,centerSearchNode,RelationManager,extractRelations,relationsMarkdown,relationCurve,Layout,SummaryManager,MindMap,MindMapToolbar,MindMapPanel,renderDefaultNodeStyleSettings,renderStylePresetSettings,renderTextPresetSettings,extractSummaries,editorSelection,selectEditorOffsets,findPreset,PageTabs,treeMarkdown,splitPages,extractGrafts});
+            Object.assign(window,{SearchNavigation,centerSearchNode,RelationManager,extractRelations,relationsMarkdown,relationCurve,Layout,SummaryManager,MindMap,MindMapToolbar,MindMapPanel,renderDefaultNodeStyleSettings,renderStylePresetSettings,renderTextPresetSettings,textPresetStyles,extractSummaries,editorSelection,selectEditorOffsets,findPreset,PageTabs,treeMarkdown,splitPages,extractGrafts});
             window.installToolbar=()=>{
                 const host=document.createElement('div');host.className='view-content mm-view';
                 host.style.cssText='height:480px;width:1050px;margin:16px';
@@ -715,6 +720,7 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
             const settings=document.createElement('div');settings.id='preset-settings';
             settings.style.cssText='position:fixed;right:12px;top:12px;width:370px;height:820px;overflow:auto;background:#292d36;color:white;z-index:2000;padding:16px';
             document.body.appendChild(settings);
+            const presetStyle = document.createElement('style'); document.head.appendChild(presetStyle);
             window.stylePlugin={settings:{nodeStylePresets:testMap.setting.nodeStylePresets,textStylePresets:[]},saveSettings:async()=>{
                 window.savedPresetData=JSON.stringify(stylePlugin.settings);
                 testMap.setting.nodeStylePresets=stylePlugin.settings.nodeStylePresets;testMap.refreshNodeStyles();
@@ -722,7 +728,9 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
                 const next=change(stylePlugin.settings.textStylePresets);
                 if (!next) return false;
                 if (stylePlugin.failTextPresets) throw Error('save failed');
-                stylePlugin.settings.textStylePresets=next;testMap.emit('toolbarChange');return true;
+                stylePlugin.settings.textStylePresets=next;
+                presetStyle.textContent = textPresetStyles(next);
+                testMap.emit('toolbarChange');return true;
             }};
             renderStylePresetSettings(settings,stylePlugin);
         });
@@ -923,7 +931,8 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
         await page.evaluate(()=>stylePlugin.failTextPresets=false);
         await page.screenshot({path:path.join(screenshotDir,'save-text-style-preset.png')});
         await presetForm.getByRole('button',{name:'Save preset',exact:true}).click();
-        await page.waitForFunction(()=>testMap.root.data.isEdit && testMap.root.data.text.includes('*selected*'));
+        await page.waitForFunction(()=>testMap.root.data.isEdit && testMap.root.data.text.includes('<span data-mm-text-preset="Saved text style">selected</span>'));
+        assert.equal(await page.evaluate(()=>testMap.root.data.text),'Before <span data-mm-text-preset="Saved text style">selected</span> after');
         assert.equal(await presetForm.isVisible(),false);
         assert.deepEqual(await page.evaluate(()=>stylePlugin.settings.textStylePresets),[
             {name:'Saved text style', fontSize:19, color:'#ab1234', italic:true, underline:true}
@@ -937,12 +946,19 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
             return text;
         });
         await textPresetSelect.selectOption('Saved text style');
-        await page.waitForFunction(()=>testMap.root.data.isEdit && testMap.root.data.text.endsWith('*<u><span style="color:#ab1234;font-size:19px">after</span></u>*'));
+        await page.waitForFunction(()=>testMap.root.data.isEdit && testMap.root.data.text.endsWith('<span data-mm-text-preset="Saved text style">after</span>'));
         const appliedPreset = await page.evaluate(()=>testMap.root.data.text);
         await page.keyboard.press('Control+z');
         assert.equal(await page.evaluate(()=>testMap.root.data.text),beforeApply);
         await page.keyboard.press('Control+y');
         assert.equal(await page.evaluate(()=>testMap.root.data.text),appliedPreset);
+        await page.waitForFunction(()=>testMap.root.contentEl.querySelector('[data-mm-text-preset]'));
+        const renderedPreset = () => page.evaluate(() => {
+            const span = testMap.root.contentEl.querySelector('[data-mm-text-preset]');
+            const {color, fontSize, fontStyle, textDecorationLine} = getComputedStyle(span);
+            return {color,fontSize,fontStyle,textDecorationLine};
+        });
+        assert.deepEqual(await renderedPreset(),{color:'rgb(171, 18, 52)',fontSize:'19px',fontStyle:'italic',textDecorationLine:'underline'});
         await page.evaluate(()=>{
             const host=document.createElement('div');host.id='text-preset-settings';
             host.style.cssText='position:fixed;right:12px;top:12px;width:340px;background:#292d36;color:white;z-index:2000;padding:16px';
@@ -952,13 +968,17 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
         await textSettings.getByText('Text style presets',{exact:true}).click();
         await textSettings.getByText('Saved text style',{exact:true}).click();
         await textSettings.getByLabel('Preset name',{exact:true}).fill('Renamed text style');
+        await textSettings.getByLabel('Font size',{exact:true}).fill('23');
         await textSettings.getByRole('button',{name:'Save preset',exact:true}).click();
+        assert.equal((await renderedPreset()).fontSize,'23px');
+        assert.equal(await page.evaluate(()=>testMap.root.data.text),appliedPreset);
         await textSettings.getByText('Renamed text style',{exact:true}).click();
         await textSettings.getByRole('button',{name:'Delete preset',exact:true}).click();
         assert.deepEqual(await page.evaluate(()=>stylePlugin.settings.textStylePresets),[]);
         assert.equal(await page.evaluate(()=>testMap.root.data.text),appliedPreset);
+        assert.equal((await renderedPreset()).fontSize,'16px');
         await textSettings.evaluate(el=>el.remove());
-        console.log('Text presets: selection-based fields, independent settings, retry, apply, undo/redo, rename and delete passed.');
+        console.log('Text presets: named Markdown references, legacy conversion, undo/redo, live updates and rename aliases passed.');
         await page.evaluate(()=>{testMap.finishEditingForHistory();testMap.setSelectedNodes([testMap.root]);});
         await page.waitForFunction(()=>document.querySelector('.mm-panel-style-heading').textContent==='Node style');
         assert.equal(await presetSelect.isVisible(),true);

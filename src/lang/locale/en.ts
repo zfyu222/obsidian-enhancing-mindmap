@@ -110,6 +110,7 @@ export default {
     "Set text color": "Set text color",
     "Text preset fields description": "Empty and unchecked fields keep the existing formatting.",
     "Select text to save a text preset": "Select text in a node to save a text preset.",
+    "Select text outside formatting tags": "Select visible text or include the complete formatting tags.",
     "New preset name": "New preset name",
     "Cancel saving preset": "Cancel saving preset",
     "Select one node to save preset": "Select one node to save preset",

@@ -109,9 +109,15 @@ export default class MindMapPanel {
             if (this.pending || map.isComposing) return;
             this.cancelFontSize();
             if (this.textSelection) {
-                const preset = map.view?.plugin?.settings.textStylePresets?.find(p => p.name === this.select.value);
+                const presets = map.view?.plugin?.settings.textStylePresets || [];
+                const preset = findPreset(presets, this.select.value);
                 this.select.value = '';
-                if (preset) this.applyTextStyle(this.textSelection, (text, start, end) => formatTextPreset(text, start, end, preset));
+                if (preset) {
+                    const saved = this.textSelection;
+                    const result = formatTextPreset(saved.text, saved.start, saved.end, preset, presets);
+                    if (result) this.applyTextStyle(saved, () => result);
+                    else this.status.textContent = t('Select text outside formatting tags');
+                }
                 return;
             }
             if (this.select.value === '__mixed__') return;
@@ -216,7 +222,7 @@ export default class MindMapPanel {
         this.cancelFontSize();
         this.presetFields.textContent = '';
         if (saved) {
-            const style = readTextStyle(saved.text, saved.start, saved.end);
+            const style = readTextStyle(saved.text, saved.start, saved.end, this.map.view?.plugin?.settings.textStylePresets);
             if (draftSize !== undefined) style.fontSize = draftSize ?? undefined;
             this.presetSource = {kind: 'text', selection: saved, fields: renderTextPresetFields(this.presetFields, style)};
         } else {
@@ -253,16 +259,22 @@ export default class MindMapPanel {
             if (!this.matchesTextSelection(source.selection)) { this.closePreset(); return; }
             const style = source.fields.read();
             if (!style) { this.presetError.textContent = t('Invalid preset values'); return; }
+            const preset = {name, ...style};
+            const {text, start, end} = source.selection;
+            if (!formatTextPreset(text, start, end, preset, plugin.settings.textStylePresets)) {
+                this.presetError.textContent = t('Select text outside formatting tags'); return;
+            }
             this.savingPreset = true;
             source.fields.element.disabled = this.presetName.disabled = this.presetSubmit.disabled = this.presetCancel.disabled = true;
             try {
-                const written = await plugin.updateTextPresets(current => current.some(item => item.name === name) ?
-                    undefined : [...current, {name, ...style}]);
+                const written = await plugin.updateTextPresets(current => findPreset(current, name) ?
+                    undefined : [...current, preset]);
                 if (!written) this.presetError.textContent = t('Invalid preset name');
                 else if (this.presetSource === source) {
                     const matches = this.matchesTextSelection(source.selection);
                     this.closePreset(matches);
-                    if (matches) this.applyTextStyle(source.selection, (text, start, end) => formatTextPreset(text, start, end, style));
+                    if (matches) this.applyTextStyle(source.selection, (text, start, end) =>
+                        formatTextPreset(text, start, end, preset, plugin.settings.textStylePresets));
                 }
             } catch (_) { this.presetError.textContent = t('Unable to save presets'); }
             finally {

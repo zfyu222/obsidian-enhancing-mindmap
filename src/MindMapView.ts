@@ -487,6 +487,7 @@ export class MindMapView extends TextFileView implements HoverParent {
     viewport.className = 'mm-viewport';
     const body = document.createElement('div'); body.className = 'mm-view-body';
     this.contentEl.appendChild(body); body.appendChild(viewport);
+    this.plugin.installTextPresetStyles?.(body.ownerDocument);
     this.mindmap = new MindMap(mindData, viewport, this.plugin.settings);
     if (highlightState) this.mindmap.highlights?.set(highlightState.keywords, highlightState.wholeWord, highlightState.colors);
     this.toolbar = new MindMapToolbar(this.mindmap, this.contentEl, () => this.setOutlineMode(true));

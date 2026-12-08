@@ -291,8 +291,11 @@ export function renderTextPresetSettings(host: HTMLElement, plugin: MindMapPlugi
                 fields.element.disabled = name.disabled = save.disabled = remove.disabled = true;
                 try {
                     const written = await plugin.updateTextPresets(current => {
-                        if (!current.includes(preset) || (style && current.some(item => item !== preset && item.name === nextName))) return undefined;
-                        return style ? current.map(item => item === preset ? {name: nextName, ...style} : item) : current.filter(item => item !== preset);
+                        if (!current.includes(preset)) return undefined;
+                        if (!style) return current.filter(item => item !== preset);
+                        const next = {name: preset.name, aliases: preset.aliases, ...style};
+                        const presets = current.map(item => item === preset ? next : item);
+                        return renamePreset(presets, next, nextName) ? presets : undefined;
                     });
                     if (written) draw();
                     else error.textContent = t('Invalid preset name');

@@ -31,10 +31,10 @@ export function normalizePresets(value: unknown): NodeStylePreset[] {
         bold: typeof p.bold === 'boolean' ? p.bold : undefined, italic: typeof p.italic === 'boolean' ? p.italic : undefined, underline: typeof p.underline === 'boolean' ? p.underline : undefined, strike: typeof p.strike === 'boolean' ? p.strike : undefined
     }));
 }
-export function findPreset(presets: NodeStylePreset[], name: string): NodeStylePreset | undefined {
+export function findPreset<T extends Pick<NodeStylePreset, 'name' | 'aliases'>>(presets: readonly T[], name: string): T | undefined {
     return presets.find(p => p.name === name) || presets.find(p => p.aliases?.includes(name));
 }
-export function renamePreset(presets: NodeStylePreset[], preset: NodeStylePreset, name: string): boolean {
+export function renamePreset(presets: readonly Pick<NodeStylePreset, 'name' | 'aliases'>[], preset: Pick<NodeStylePreset, 'name' | 'aliases'>, name: string): boolean {
     if (!validPresetName(name) || presets.some(p => p !== preset && (p.name === name || p.aliases?.includes(name)))) return false;
     if (name !== preset.name) {
         preset.aliases = Array.from(new Set([...(preset.aliases || []), preset.name])).filter(alias => alias !== name);

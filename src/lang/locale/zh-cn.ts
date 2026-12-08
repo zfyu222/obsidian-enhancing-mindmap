@@ -114,6 +114,7 @@ export default {
     "Set text color": "设置文字颜色",
     "Text preset fields description": "留空或不勾选的项目保留原有格式。",
     "Select text to save a text preset": "在节点中选中文字后，可保存为文字预设。",
+    "Select text outside formatting tags": "请选择正文文字，或将格式标签完整选中。",
     "New preset name": "新预设名称",
     "Cancel saving preset": "取消",
     "Select one node to save preset": "请选择一个节点以保存样式预设",

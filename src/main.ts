@@ -1,6 +1,6 @@
 import { convertXmind, MAX_XMIND_BYTES, XmindImport } from './mindmap/import/xmind';
 import { normalizePresets, normalizeNodeStyle } from './nodeStyles';
-import { normalizeTextPresets, TextPreset } from './mindmap/text-presets';
+import { normalizeTextPresets, textPresetStyles, TextPreset } from './mindmap/text-presets';
 import { normalizeViewHistoryOptions } from './mindmap/view-history-options';
 import { isSearchResultState } from './search/navigation';
 import {
@@ -28,10 +28,13 @@ export default class MindMapPlugin extends Plugin {
   _loaded: boolean = false;
   timeOut: any = null;
   private textPresetWrite: Promise<unknown> = Promise.resolve();
+  private textPresetDocuments = new Map<Document, HTMLStyleElement>();
 
   async onload() {
 
     await this.loadSettings();
+    this.installTextPresetStyles(document);
+    this.registerMarkdownPostProcessor(element => { this.installTextPresetStyles(element.ownerDocument); });
 
     this.addCommand({
       id: 'import-xmind',
@@ -1207,6 +1210,8 @@ export default class MindMapPlugin extends Plugin {
   onunload() {
 
     this.app.workspace.detachLeavesOfType(mindmapViewType);
+    this.textPresetDocuments.forEach(style => style.remove());
+    this.textPresetDocuments.clear();
     //this.app.workspace.unregisterHoverLinkSource(frontMatterKey);
 
   }
@@ -1311,14 +1316,25 @@ export default class MindMapPlugin extends Plugin {
     this.settings.textStylePresets = normalizeTextPresets(this.settings.textStylePresets);
   }
 
+  installTextPresetStyles(doc: Document) {
+    if (this.textPresetDocuments.has(doc)) return;
+    const style = doc.createElement('style');
+    style.textContent = textPresetStyles(this.settings.textStylePresets);
+    doc.head.appendChild(style);
+    this.textPresetDocuments.set(doc, style);
+    if (doc !== document) doc.defaultView?.addEventListener('unload', () => this.textPresetDocuments.delete(doc), {once: true});
+  }
+
   updateTextPresets(change: (presets: readonly TextPreset[]) => TextPreset[] | undefined) {
     const write = this.textPresetWrite.then(async () => {
       const next = change(this.settings.textStylePresets);
       if (!next) return false;
       await this.saveData({...this.settings, textStylePresets: next});
       this.settings.textStylePresets = next;
+      const rules = textPresetStyles(next);
+      this.textPresetDocuments.forEach(style => { style.textContent = rules; });
       this.app.workspace.getLeavesOfType(mindmapViewType).forEach(leaf => {
-        (leaf.view as MindMapView).mindmap?.emit('toolbarChange');
+        (leaf.view as MindMapView).mindmap?.refreshNodeStyles();
       });
       return true;
     });
