@@ -2,6 +2,8 @@
 
 export default {
     'Outline view': 'Outline',
+    'Insert images': 'Insert images',
+    'Unable to save image attachment': 'Could not save the images.',
     'Map canvas': 'Canvas',
     'Whole map': 'Whole map',
     'Edit outline node': 'Edit node',

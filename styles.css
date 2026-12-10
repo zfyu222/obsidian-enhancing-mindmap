@@ -267,6 +267,7 @@
   margin-top: 4px;
 }
 .mm-outline-editor-actions button { min-width: 64px; }
+.mm-outline-insert-images { margin-inline-end: auto; }
 .mm-outline-mode-active .mm-page-tab,
 .mm-outline-mode-active .mm-page-controls button { touch-action: manipulation; }
 

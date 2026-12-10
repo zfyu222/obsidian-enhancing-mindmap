@@ -2817,7 +2817,7 @@ export default class MindMap {
         try {
             for (const image of images) {
                 if (!this.canPasteTo(target)) return;
-                texts.push(await this.view.saveClipboardImage(image));
+                texts.push(await this.view.saveImageAttachment(image));
             }
             if (!texts.length || !this.canPasteTo(target)) return;
             const data = texts.map(content => ({ id: uuid(), pid: null, text: content, isRoot: false, isEdit: false, expanded: true, isExpand: true }));

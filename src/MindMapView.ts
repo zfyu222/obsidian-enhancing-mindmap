@@ -43,6 +43,11 @@ export function uuid(): string {
 }
 const transformer = new Transformer();
 
+const imageExtensions: Record<string, string> = {
+  'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp',
+  'image/bmp': 'bmp', 'image/svg+xml': 'svg', 'image/avif': 'avif'
+};
+const supportedImageExtensions = [...Object.values(imageExtensions), 'jpeg'];
 
 export const mindmapViewType = "mindmapView";
 export const mindmapIcon = "blocks";
@@ -75,6 +80,7 @@ export class MindMapView extends TextFileView implements HoverParent {
   searchReady = false;
   private renderGeneration = 0;
   private initTimer?: ReturnType<typeof setTimeout>;
+  private imagePicker?: HTMLInputElement;
 
   getViewType() {
     return mindmapViewType;
@@ -680,18 +686,46 @@ export class MindMapView extends TextFileView implements HoverParent {
     this.onQuickPreview(file, md);
   }
 
-  async saveClipboardImage(image: Blob): Promise<string> {
-    const extensions: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/svg+xml': 'svg', 'image/avif': 'avif' };
-    const extension = extensions[image.type];
-    if (!extension) throw new Error('Unsupported clipboard image type');
-    const filename = `Pasted-image-${Date.now()}-${uuid()}.${extension}`;
+  pickImages(onPick: (files: File[]) => void) {
+    this.imagePicker?.remove();
+    const input = this.contentEl.ownerDocument.createElement('input');
+    this.imagePicker = input;
+    input.type = 'file';
+    input.accept = [...Object.keys(imageExtensions), ...supportedImageExtensions.map(ext => `.${ext}`)].join(',');
+    input.multiple = true;
+    input.hidden = true;
+    const cleanup = () => {
+      input.remove();
+      if (this.imagePicker === input) this.imagePicker = undefined;
+    };
+    input.addEventListener('cancel', cleanup, { once: true });
+    input.addEventListener('change', () => {
+      const current = input.isConnected;
+      const files = Array.from(input.files || []);
+      cleanup();
+      if (current && files.length) onPick(files);
+    }, { once: true });
+    this.contentEl.append(input);
+    // The mobile WebView needs this click within the original user gesture.
+    input.click();
+  }
+
+  async saveImageAttachment(image: Blob): Promise<string> {
+    const filenameExtension = 'name' in image ? (image as File).name.split('.').pop()?.toLowerCase() : undefined;
+    const genericType = !image.type || image.type === 'application/octet-stream' || image.type.startsWith('image/');
+    const extension = imageExtensions[image.type] ||
+      (genericType && supportedImageExtensions.includes(filenameExtension) ? filenameExtension : undefined);
+    if (!extension) throw new Error('Unsupported image type');
+    const prefix = 'name' in image ? 'Image' : 'Pasted-image';
+    const filename = `${prefix}-${Date.now()}-${uuid()}.${extension}`;
     const manager = this.app.fileManager as FileManager & {
       getAvailablePathForAttachment?: (filename: string, sourcePath: string) => Promise<string>;
     };
-    if (!manager.getAvailablePathForAttachment) throw new Error('Image paste requires Obsidian 1.5.7 or later');
-    const path = await manager.getAvailablePathForAttachment(filename, this.file?.path || '');
+    if (!manager.getAvailablePathForAttachment) throw new Error('Image attachments require Obsidian 1.5.7 or later');
+    const sourcePath = this.file?.path || '';
+    const path = await manager.getAvailablePathForAttachment(filename, sourcePath);
     const file = await this.app.vault.createBinary(path, await image.arrayBuffer());
-    return '!' + manager.generateMarkdownLink(file, this.file?.path || '');
+    return '!' + manager.generateMarkdownLink(file, sourcePath);
   }
 
   getMdText(str: string) {

@@ -241,7 +241,7 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
         await page.evaluate(() => { testMap.containerEL.scrollLeft = 0; testMap.containerEL.scrollTop = 0; });
         await page.locator('[data-id="Target"]').click();
         await page.evaluate(() => {
-            testMap.view.saveClipboardImage = async image => {
+            testMap.view.saveImageAttachment = async image => {
                 if (!(image instanceof Blob) || image.type !== 'image/png') throw Error('Expected PNG');
                 return '![[Assets/pasted.png]]';
             };

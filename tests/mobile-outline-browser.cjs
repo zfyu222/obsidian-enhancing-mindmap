@@ -262,6 +262,55 @@ async function checkNavbarClearance(page) {
         assert.ok((await names()).includes('摘录与笔记'));
         assert.equal(await outline.getByText('虚拟分支', { exact: true }).count(), 1);
         assert.ok((await page.evaluate(() => view.saved)).includes('mm:summary'));
+
+        await page.evaluate(() => {
+            window.importedImages = [];
+            view.app.fileManager = {
+                async getAvailablePathForAttachment(name, sourcePath) {
+                    if (sourcePath !== '项目笔记.md') throw new Error('Wrong source note');
+                    return 'Assets/' + name;
+                },
+                generateMarkdownLink: file => '[[' + file.path + ']]'
+            };
+            view.app.vault = {
+                async createBinary(path, data) {
+                    importedImages.push({ path, bytes: data.byteLength });
+                    return { path };
+                }
+            };
+        });
+        await select('新标题');
+        await controls('edit').tap();
+        await input.fill('图片前图片后');
+        await input.evaluate(el => el.setSelectionRange(3, 3));
+        const insert = outline.getByRole('button', { name: '插入图片', exact: true });
+        const chooseFiles = async files => {
+            const pending = page.waitForEvent('filechooser');
+            await insert.tap();
+            await (await pending).setFiles(files);
+        };
+        await chooseFiles([]);
+        assert.equal(await input.inputValue(), '图片前图片后');
+        const files = [
+            { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3]) },
+            { name: 'b.JPEG', mimeType: 'application/octet-stream', buffer: Buffer.from([4, 5]) }
+        ];
+        await chooseFiles(files);
+        await page.waitForFunction(() => /!\[\[Assets\/.*\.jpeg\]\]/.test(document.querySelector('.mm-outline-input').value));
+        const mixed = await input.inputValue();
+        const attachments = await page.evaluate(() => importedImages);
+        assert.deepEqual(attachments.map(entry => entry.bytes), [3, 2]);
+        assert.equal(mixed, ['图片前', ...attachments.map(entry => '![' + '[' + entry.path + ']]'), '图片后'].join('\n'));
+        assert.equal(await row('新标题').isVisible(), true);
+        await save.tap();
+        assert.ok((await page.evaluate(() => view.saved)).includes(attachments[0].path));
+        await controls('undo').tap();
+        assert.equal(await row('新标题').isVisible(), true);
+        await controls('redo').tap();
+        await page.evaluate(() => view.setViewData(view.saved));
+        await outline.getByText(mixed, { exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => importedImages.length), 2);
+
         await select('摘录与笔记');
         await controls('edit').tap();
         await input.fill('关闭时保存');
@@ -275,7 +324,7 @@ async function checkNavbarClearance(page) {
         await desktop.page.locator('.mm-toolbar [data-action="outline"]').click();
         assert.equal(await desktop.page.locator('.mm-outline').isVisible(), true);
         assert.deepEqual(desktop.errors, []);
-        console.log('Touch outline: native navbar clearance, outline/canvas tab taps, folds, focus, links, IME guard, node edits, history and Markdown reload passed.');
+        console.log('Touch outline: native navbar clearance, tab taps, folds, focus, links, IME guard, node edits, image picker, history and Markdown reload passed.');
     } finally {
         await browser.close();
     }

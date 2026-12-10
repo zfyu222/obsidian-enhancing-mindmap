@@ -1,4 +1,4 @@
-import { Component, MarkdownRenderer, Menu } from 'obsidian';
+import { Component, MarkdownRenderer, Menu, Notice } from 'obsidian';
 import type { MindMapView } from './MindMapView';
 import type MindMap from './mindmap/mindmap';
 import type INode from './mindmap/INode';
@@ -39,7 +39,7 @@ export default class MindMapOutline {
   private rows = new Map<INode, Row>();
   private marked?: HTMLElement;
   private frame?: number;
-  private draft?: { node: INode; action: DraftAction };
+  private draft?: { node: INode; action: DraftAction; importingImages?: boolean };
   private readonly doc: Document;
   private readonly win: Window;
   private readonly renderer: Component;
@@ -51,6 +51,8 @@ export default class MindMapOutline {
   private readonly composer: HTMLElement;
   private readonly composerTitle: HTMLElement;
   private readonly input: HTMLTextAreaElement;
+  private readonly imageButton: HTMLButtonElement;
+  private readonly saveButton: HTMLButtonElement;
   private readonly undoButton: HTMLButtonElement;
   private readonly redoButton: HTMLButtonElement;
   private readonly editButton: HTMLButtonElement;
@@ -104,14 +106,18 @@ export default class MindMapOutline {
     this.input.addEventListener('compositionend', () => { this.composing = false; this.updateControls(); });
     this.input.addEventListener('input', () => this.updateControls());
     const editorActions = this.make('div', 'mm-outline-editor-actions', this.composer);
+    this.imageButton = this.make('button', 'mm-outline-insert-images', editorActions);
+    this.imageButton.type = 'button';
+    this.imageButton.textContent = t('Insert images');
+    this.imageButton.addEventListener('click', () => this.pickDraftImages());
     const cancel = this.make('button', '', editorActions);
     cancel.type = 'button';
     cancel.textContent = t('Cancel');
     cancel.addEventListener('click', () => { if (!this.composing) this.closeEditor(true); });
-    const save = this.make('button', 'mm-outline-save', editorActions);
-    save.type = 'button';
-    save.textContent = t('Save outline node');
-    save.addEventListener('click', () => this.saveDraft());
+    this.saveButton = this.make('button', 'mm-outline-save', editorActions);
+    this.saveButton.type = 'button';
+    this.saveButton.textContent = t('Save outline node');
+    this.saveButton.addEventListener('click', () => this.saveDraft());
 
     this.element.addEventListener('keydown', this.keydown);
     this.map.on('toolbarChange', this.queueRender);
@@ -181,6 +187,8 @@ export default class MindMapOutline {
     this.siblingButton.disabled = !this.siblingsAllowed(node);
     this.editButton.disabled = !node;
     this.moreButton.disabled = !node || node === this.map.root;
+    this.imageButton.disabled = this.composing || !!this.draft?.importingImages;
+    this.saveButton.disabled = !!this.draft?.importingImages;
     this.selectionTitle.textContent = node ? this.title(node) : '';
     this.selectionTitle.title = this.selectionTitle.textContent;
     const row = this.rows.get(node)?.element;
@@ -239,9 +247,41 @@ export default class MindMapOutline {
   }
 
   private saveDraft() {
-    if (this.composing) return;
+    if (this.composing || this.draft?.importingImages) return;
     this.commit(true);
     this.reveal();
+  }
+
+  private pickDraftImages() {
+    const draft = this.draft;
+    if (!draft || draft.importingImages || this.composing) return;
+    const originalText = this.input.value;
+    const cursor = this.input.selectionEnd;
+    this.view.pickImages(async files => {
+      const current = () => this.draft === draft && this.active &&
+        this.view.mindmap === this.map && this.map.getNodeById(draft.node.getId()) === draft.node;
+      if (!current()) return;
+      draft.importingImages = true;
+      this.updateControls();
+      try {
+        const embeds: string[] = [];
+        for (const file of files) {
+          if (!current()) return;
+          embeds.push(await this.view.saveImageAttachment(file));
+        }
+        if (!current()) return;
+        const text = this.input.value;
+        const position = text === originalText ? cursor : this.input.selectionEnd;
+        const before = position > 0 && text[position - 1] !== '\n' ? '\n' : '';
+        const after = position < text.length && text[position] !== '\n' ? '\n' : '';
+        this.input.setRangeText(before + embeds.join('\n') + after, position, position, 'end');
+      } catch (_) {
+        if (current()) new Notice(t('Unable to save image attachment'));
+      } finally {
+        draft.importingImages = false;
+        if (current()) this.updateControls();
+      }
+    });
   }
 
   private history(redo: boolean) {

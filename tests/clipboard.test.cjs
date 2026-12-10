@@ -461,7 +461,7 @@ test('right panning suppresses drag context menus but middle button and plain ri
 test('ordinary text and images paste as an ordered forest and undo/redo once', async () => {
     const map = keyboardFixture(); const target = map.root;
     const images = [{ type: 'image/png' }, { type: 'image/jpeg' }];
-    let saved = 0; map.view.saveClipboardImage = async () => `![[Assets/image-${++saved}.png]]`;
+    let saved = 0; map.view.saveImageAttachment = async () => `![[Assets/image-${++saved}.png]]`;
     await map.pasteContent('First\r\n\r\n**Second**', images, target);
     assert.deepEqual(target.children.map(n => n.data.text), ['First', '**Second**', '![[Assets/image-1.png]]', '![[Assets/image-2.png]]']);
     assert.equal(map.exec.history.undos.length, 1);
@@ -471,7 +471,7 @@ test('ordinary text and images paste as an ordered forest and undo/redo once', a
 
 test('internal subtree takes precedence over image representations and stays intact', async () => {
     const map = keyboardFixture(); let saved = 0;
-    map.view.saveClipboardImage = async () => { saved++; };
+    map.view.saveImageAttachment = async () => { saved++; };
     await map.pasteContent(clipboard.serializeSubtree(source()), [{}], map.root);
     assert.equal(saved, 0); assert.equal(map.root.children.length, 1);
     assert.equal(map.root.children[0].children[0].children.length, 1);
@@ -479,9 +479,9 @@ test('internal subtree takes precedence over image representations and stays int
 
 test('async image paste refuses removed destinations or editors, and failure creates no partial nodes', async () => {
     const map = keyboardFixture(); const target = add(map, map.root, 'Target');
-    map.view.saveClipboardImage = async () => { map.removeNode(target); return '![[image.png]]'; };
+    map.view.saveImageAttachment = async () => { map.removeNode(target); return '![[image.png]]'; };
     await map.pasteContent('Text', [{}], target); assert.equal(target.children.length, 0);
-    map.view.saveClipboardImage = async () => { throw new Error('Write failed'); };
+    map.view.saveImageAttachment = async () => { throw new Error('Write failed'); };
     await map.pasteContent('Text', [{}], map.root); assert.equal(map.root.children.length, 0);
     map.root.data.isEdit = true;
     await map.pasteContent('Text', [], map.root); assert.equal(map.root.children.length, 0);
@@ -489,7 +489,7 @@ test('async image paste refuses removed destinations or editors, and failure cre
 
 test('clipboard API reads mixed text/image, falls back to text, and uses root without selection', async () => {
     const map = keyboardFixture(); map.selectNode = null;
-    map.view.saveClipboardImage = async () => '![[picture.png]]';
+    map.view.saveImageAttachment = async () => '![[picture.png]]';
     clipboardNavigator.clipboard = { read: async () => [{ types: ['text/plain', 'image/png'], getType: async type => type === 'text/plain' ? { text: async () => 'Text' } : { type } }] };
     await map.pasteFromClipboard(); assert.deepEqual(map.root.children.map(n => n.data.text), ['Text', '![[picture.png]]']);
     clipboardNavigator.clipboard = { read: async () => { throw Error('Permission'); }, readText: async () => 'Fallback' };

@@ -103,7 +103,7 @@ console.log('Release bundle editor click/double-click/drag routing checks passed
     const pasteMap = Object.create(MindMap.prototype);
     const target = { data: {} }; let result;
     pasteMap.canPasteTo = () => true; pasteMap.pasteNode = () => false;
-    pasteMap.view = { saveClipboardImage: async () => '![[Assets/picture.png]]' };
+    pasteMap.view = { saveImageAttachment: async () => '![[Assets/picture.png]]' };
     pasteMap.execute = (command, data) => { assert.equal(command, 'pasteNode'); result = data; };
     await pasteMap.pasteContent('One\nTwo', [{ type: 'image/png' }], target);
     assert.deepEqual(Array.from(result.data, n => n.text), ['One', 'Two', '![[Assets/picture.png]]']);
