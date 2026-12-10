@@ -159,6 +159,80 @@ async function checkNavbarClearance(page) {
     });
 }
 
+async function checkOutlineDrag(browser) {
+    const { page, errors } = await openFixture(browser, true);
+    await page.evaluate(() => view.setViewData([
+        '# 年度阅读计划', '', '## 想读的书', '', '## 阅读进度', '- 每月回顾',
+        '', '## 已读摘录', '- 记录值得重读的段落'
+    ].join('\n')));
+    const touch = await page.context().newCDPSession(page);
+    const outline = page.locator('.mm-outline');
+    const row = text => outline.locator('.mm-outline-row').filter({
+        has: page.locator('.mm-outline-preview').getByText(text, { exact: true })
+    });
+    const source = row('已读摘录');
+    const siblings = () => page.evaluate(() => view.mindmap.root.children.map(node => node.data.text));
+    const startOrder = ['想读的书', '阅读进度', '已读摘录'];
+    const historySize = () => page.evaluate(() => view.mindmap.exec.history.undos.length);
+    const initialHistory = await historySize();
+    const send = (type, point) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [point] : [] });
+    const drag = async (target, fraction, position, release = 'touchEnd') => {
+        const grip = await source.locator('.mm-outline-drag-handle').boundingBox();
+        const box = await target.boundingBox();
+        await send('touchStart', { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 });
+        await send('touchMove', { x: box.x + box.width * fraction, y: box.y + box.height / 2 });
+        assert.equal(await target.getAttribute('data-drop-position'), position);
+        await send(release);
+        assert.equal(await outline.locator('[data-drop-position], .is-dragging').count(), 0);
+    };
+    await drag(row('记录值得重读的段落'), 0.5, null);
+    await drag(row('年度阅读计划'), 0.15, null);
+    await drag(row('想读的书'), 0.15, 'top', 'touchCancel');
+    assert.deepEqual(await siblings(), startOrder);
+    assert.equal(await historySize(), initialHistory);
+
+    await drag(row('想读的书'), 0.15, 'top');
+    assert.deepEqual(await siblings(), ['已读摘录', '想读的书', '阅读进度']);
+    await drag(row('阅读进度'), 0.85, 'bottom');
+    assert.deepEqual(await siblings(), startOrder);
+    await row('阅读进度').locator('[data-action="fold"]').click();
+    await row('阅读进度').locator('[data-action="fold"][aria-expanded="false"]').waitFor();
+    const beforeChildMove = await historySize();
+    const originalId = await source.getAttribute('data-node-id');
+    await drag(row('阅读进度'), 0.5, 'child');
+    assert.deepEqual(await siblings(), ['想读的书', '阅读进度']);
+    assert.deepEqual(await page.evaluate(id => {
+        const node = view.mindmap.getNodeById(id);
+        return [node.parent.data.text, node.children[0].data.text];
+    }, originalId), ['阅读进度', '记录值得重读的段落']);
+    assert.equal(await historySize(), beforeChildMove + 1);
+    await outline.locator('[data-action="undo"]').click();
+    await page.waitForFunction(() => view.mindmap.root.children.length === 3);
+    assert.deepEqual(await siblings(), startOrder);
+    assert.equal(await row('阅读进度').locator('[data-action="fold"]').getAttribute('aria-expanded'), 'false');
+    await outline.locator('[data-action="redo"]').click();
+    await page.waitForFunction(() => view.mindmap.root.children.length === 2);
+    assert.deepEqual(await siblings(), ['想读的书', '阅读进度']);
+    await page.evaluate(() => view.setViewData(view.saved));
+    assert.deepEqual(await page.evaluate(() => view.mindmap.root.children[1].children.map(n => n.data.text)),
+        ['每月回顾', '已读摘录']);
+
+    await page.evaluate(() => view.setViewData(['# 长大纲', ...Array.from({ length: 32 }, (_, i) => '## 条目 ' + i)].join('\n\n')));
+    const list = outline.locator('.mm-outline-list');
+    const grip = await row('条目 0').locator('.mm-outline-drag-handle').boundingBox();
+    const listBox = await list.boundingBox();
+    await send('touchStart', { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 });
+    await send('touchMove', { x: listBox.x + listBox.width / 2, y: listBox.y + listBox.height - 10 });
+    await page.waitForFunction(() => document.querySelector('.mm-outline-list').scrollTop > 120);
+    await send('touchCancel');
+    const stoppedAt = await list.evaluate(el => el.scrollTop);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await list.evaluate(el => el.scrollTop), stoppedAt);
+    assert.equal(await outline.locator('[data-drop-position], .is-dragging').count(), 0);
+    assert.deepEqual(errors, []);
+    await page.close();
+}
+
 (async () => {
     const browser = await chromium.launch({ headless: true, ...(process.argv[3] ? { channel: process.argv[3] } : {}) });
     try {
@@ -324,7 +398,9 @@ async function checkNavbarClearance(page) {
         await desktop.page.locator('.mm-toolbar [data-action="outline"]').click();
         assert.equal(await desktop.page.locator('.mm-outline').isVisible(), true);
         assert.deepEqual(desktop.errors, []);
+        await checkOutlineDrag(browser);
         console.log('Touch outline: native navbar clearance, tab taps, folds, focus, links, IME guard, node edits, image picker, history and Markdown reload passed.');
+        console.log('Touch drag: child and both sibling zones, edge scrolling, subtree integrity, invalid drops, cancellation, undo/redo and Markdown reload passed.');
     } finally {
         await browser.close();
     }

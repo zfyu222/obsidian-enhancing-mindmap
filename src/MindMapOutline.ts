@@ -3,9 +3,22 @@ import type { MindMapView } from './MindMapView';
 import type MindMap from './mindmap/mindmap';
 import type INode from './mindmap/INode';
 import { t } from './lang/helpers';
+import { containsNode } from './mindmap/selection';
 
 type Label = Parameters<typeof t>[0];
 type DraftAction = 'edit' | 'child' | 'sibling';
+type DropPosition = 'top' | 'child' | 'bottom';
+type OutlineDrop = { node: INode; row: HTMLElement; position: DropPosition };
+type OutlineDrag = {
+  node: INode;
+  row: HTMLElement;
+  pointerId: number;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  moved: boolean;
+};
 type Row = {
   element: HTMLElement;
   marker: HTMLButtonElement;
@@ -37,8 +50,12 @@ export default class MindMapOutline {
   composing = false;
   private scope?: INode;
   private rows = new Map<INode, Row>();
+  private rowNodes = new WeakMap<HTMLElement, INode>();
   private marked?: HTMLElement;
   private frame?: number;
+  private drag?: OutlineDrag;
+  private drop?: OutlineDrop;
+  private dragFrame?: number;
   private draft?: { node: INode; action: DraftAction; importingImages?: boolean };
   private readonly doc: Document;
   private readonly win: Window;
@@ -87,6 +104,11 @@ export default class MindMapOutline {
     this.breadcrumb.hidden = true;
 
     this.list = this.make('div', 'mm-outline-list', this.element);
+    this.list.addEventListener('pointermove', this.moveDrag);
+    this.list.addEventListener('pointerup', this.endDrag);
+    this.list.addEventListener('pointercancel', this.cancelPointerDrag);
+    this.list.addEventListener('lostpointercapture', this.cancelPointerDrag);
+    this.win.addEventListener('blur', this.cancelDrag);
     const footer = this.make('div', 'mm-outline-footer', this.element);
     this.actions = this.make('div', 'mm-outline-dock', footer);
     this.selectionTitle = this.make('div', 'mm-outline-selection mm-outline-truncate', this.actions);
@@ -144,6 +166,7 @@ export default class MindMapOutline {
   }
 
   setActive(active: boolean) {
+    if (!active) this.cancelDrag();
     this.active = active;
     this.element.hidden = !active;
     this.host.parentElement?.classList.toggle('mm-outline-mode-active', active);
@@ -294,6 +317,12 @@ export default class MindMapOutline {
   }
 
   private keydown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && this.drag) {
+      this.cancelDrag();
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (this.composing || event.isComposing || event.keyCode === 229) return;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
@@ -337,10 +366,104 @@ export default class MindMapOutline {
     menu.showAtMouseEvent(event);
   }
 
+  private isTreeNode(node?: INode) {
+    return !!node && !node.virtualRoot && !node.virtualSource && !node.data.summaryTree;
+  }
+
+  private startDrag(event: PointerEvent, node: INode, row: HTMLElement) {
+    if (event.button !== 0 || !event.isPrimary || this.drag || !this.active || this.draft || this.composing) return;
+    event.preventDefault();
+    this.list.setPointerCapture(event.pointerId);
+    const { clientX: x, clientY: y, pointerId } = event;
+    this.drag = { node, row, pointerId, startX: x, startY: y, x, y, moved: false };
+  }
+
+  private findDrop(drag: OutlineDrag): OutlineDrop | undefined {
+    const { x, y } = drag;
+    const row = this.doc.elementFromPoint(x, y)?.closest<HTMLElement>('.mm-outline-row');
+    if (!row || !this.list.contains(row)) return;
+    const node = this.rowNodes.get(row);
+    if (!this.isTreeNode(node) || containsNode(drag.node, node)) return;
+    const bounds = row.getBoundingClientRect();
+    const fraction = (x - bounds.left) / bounds.width;
+    const position = fraction < 1 / 3 ? 'top' : fraction > 2 / 3 ? 'bottom' : 'child';
+    if (position !== 'child' && !node.parent) return;
+    if (drag.node.parent === node.parent && position !== 'child') {
+      const siblings = node.parent.children;
+      const adjacent = position === 'top' ? -1 : 1;
+      if (siblings[siblings.indexOf(node) + adjacent] === drag.node) return;
+    }
+    if (position === 'child' && node.isExpand && node.children[node.children.length - 1] === drag.node) return;
+    return { node, row, position };
+  }
+
+  private showDrop(drop?: OutlineDrop) {
+    if (this.drop?.row === drop?.row && this.drop?.position === drop?.position) return;
+    this.drop?.row.removeAttribute('data-drop-position');
+    this.drop = drop;
+    if (drop) drop.row.dataset.dropPosition = drop.position;
+  }
+
+  private moveDrag = (event: PointerEvent) => {
+    const drag = this.drag;
+    if (drag?.pointerId !== event.pointerId) return;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    if (!drag.moved && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 7) return;
+    drag.moved = true;
+    drag.row.classList.add('is-dragging');
+    this.showDrop(this.findDrop(drag));
+    if (this.dragFrame === undefined) this.dragFrame = this.win.requestAnimationFrame(this.scrollDrag);
+  };
+
+  private scrollDrag = () => {
+    this.dragFrame = undefined;
+    const drag = this.drag;
+    if (!drag) return;
+    const { top, bottom, left, right, height } = this.list.getBoundingClientRect();
+    if (drag.x < left || drag.x > right || drag.y < top || drag.y > bottom) return;
+    const edge = Math.min(52, height / 4);
+    const delta = Math.max(0, drag.y - (bottom - edge)) - Math.max(0, top + edge - drag.y);
+    if (!delta) return;
+    const previous = this.list.scrollTop;
+    this.list.scrollTop += Math.sign(delta) * Math.ceil(Math.abs(delta) / 4);
+    if (this.list.scrollTop === previous) return;
+    this.showDrop(this.findDrop(drag));
+    this.dragFrame = this.win.requestAnimationFrame(this.scrollDrag);
+  };
+
+  private endDrag = (event: PointerEvent) => {
+    const drag = this.drag;
+    if (drag?.pointerId !== event.pointerId) return;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    const drop = drag.moved && this.map.getNodeById(drag.node.getId()) === drag.node ? this.findDrop(drag) : undefined;
+    this.cancelDrag();
+    if (!drop) return;
+    this.map.execute('moveNodes', { nodes: [drag.node], dropNode: drop.node, type: drop.position });
+    this.reveal(drag.node);
+  };
+
+  private cancelPointerDrag = (event: PointerEvent) => {
+    if (this.drag?.pointerId === event.pointerId) this.cancelDrag();
+  };
+
+  private cancelDrag = () => {
+    const drag = this.drag;
+    if (!drag) return;
+    this.drag = undefined;
+    if (this.dragFrame !== undefined) this.win.cancelAnimationFrame(this.dragFrame);
+    this.dragFrame = undefined;
+    this.showDrop();
+    drag.row.classList.remove('is-dragging');
+    if (this.list.hasPointerCapture(drag.pointerId)) this.list.releasePointerCapture(drag.pointerId);
+  };
+
   private createRow(node: INode): Row {
     const element = this.doc.createElement('article');
     element.className = 'mm-outline-row';
     element.dataset.nodeId = node.getId();
+    this.rowNodes.set(element, node);
     element.tabIndex = 0;
     const marker = this.button(element, 'fold', 'Collapse node', () => {
       this.commit();
@@ -350,6 +473,14 @@ export default class MindMapOutline {
     const content = this.make('div', 'mm-outline-content', element);
     const caption = this.make('span', 'mm-outline-caption', content);
     const preview = this.make('div', 'mm-outline-preview', content);
+    if (node.parent && this.isTreeNode(node)) {
+      const grip = this.make('span', 'mm-outline-drag-handle', element);
+      grip.setAttribute('aria-hidden', 'true');
+      grip.title = t('Drag outline node');
+      grip.innerHTML = '<svg viewBox="0 0 18 18" width="18" height="18" fill="currentColor"><circle cx="6" cy="4" r="1.4"/><circle cx="12" cy="4" r="1.4"/><circle cx="6" cy="9" r="1.4"/><circle cx="12" cy="9" r="1.4"/><circle cx="6" cy="14" r="1.4"/><circle cx="12" cy="14" r="1.4"/></svg>';
+      grip.addEventListener('pointerdown', event => this.startDrag(event, node, element));
+      grip.addEventListener('contextmenu', event => event.preventDefault());
+    }
     element.addEventListener('click', event => {
       const target = event.target as Element;
       const anchor = target.closest('a.internal-link');
@@ -458,6 +589,7 @@ export default class MindMapOutline {
     }
     for (const [node, row] of this.rows) {
       if (visible.has(node)) continue;
+      if (node === this.drag?.node) this.cancelDrag();
       if (row.renderer) this.renderer.removeChild(row.renderer);
       row.element.remove();
       this.rows.delete(node);
@@ -477,6 +609,7 @@ export default class MindMapOutline {
   }
 
   destroy() {
+    this.win.removeEventListener('blur', this.cancelDrag);
     if (this.frame !== undefined) this.win.cancelAnimationFrame(this.frame);
     this.map.off('toolbarChange', this.queueRender);
     this.view.removeChild(this.renderer);
