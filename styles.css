@@ -146,7 +146,7 @@
 
 .mm-outline-row {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 36px;
+  grid-template-columns: 44px minmax(0, 1fr);
   align-items: start;
   min-height: 46px;
   max-width: 800px;
@@ -162,19 +162,14 @@
   background: var(--background-secondary);
 }
 
-.mm-outline-drag-handle {
-  display: grid;
-  min-height: 44px;
-  place-items: center;
-  color: var(--text-muted);
-  cursor: grab;
-  touch-action: none;
+.mm-outline-row.is-movable { cursor: grab; }
+.is-mobile .mm-outline-row.is-movable {
+  -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
 
-.mm-outline-row.is-dragging { opacity: 0.48; }
-.mm-outline-row.is-dragging .mm-outline-drag-handle { cursor: grabbing; }
+.mm-outline-row.is-dragging { opacity: 0.48; cursor: grabbing; }
 .mm-outline-row[data-drop-position="child"] {
   box-shadow: inset 0 0 0 2px var(--interactive-accent);
   background: var(--background-modifier-hover);

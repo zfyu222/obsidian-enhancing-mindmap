@@ -186,10 +186,16 @@ async function checkOutlineDrag(browser) {
     const historySize = () => page.evaluate(() => view.mindmap.exec.history.undos.length);
     const initialHistory = await historySize();
     const send = (type, point) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [point] : [] });
+    assert.equal(await outline.locator('.mm-outline-drag-handle').count(), 0);
+    assert.equal(await source.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), 2);
+    const hold = async node => {
+        const body = await node.locator('.mm-outline-preview').boundingBox();
+        await send('touchStart', { x: body.x + body.width / 2, y: body.y + body.height / 2 });
+        await node.and(outline.locator('.is-dragging')).waitFor();
+    };
     const drag = async (target, fraction, position, release = 'touchEnd') => {
-        const grip = await source.locator('.mm-outline-drag-handle').boundingBox();
         const box = await target.boundingBox();
-        await send('touchStart', { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 });
+        await hold(source);
         await send('touchMove', { x: box.x + box.width * fraction, y: box.y + box.height / 2 });
         assert.equal(await target.getAttribute('data-drop-position'), position);
         await send(release);
@@ -229,15 +235,25 @@ async function checkOutlineDrag(browser) {
 
     await page.evaluate(() => view.setViewData(['# 长大纲', ...Array.from({ length: 32 }, (_, i) => '## 条目 ' + i)].join('\n\n')));
     const list = outline.locator('.mm-outline-list');
-    const grip = await row('条目 0').locator('.mm-outline-drag-handle').boundingBox();
     const listBox = await list.boundingBox();
-    await send('touchStart', { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 });
+    await hold(row('条目 0'));
     await send('touchMove', { x: listBox.x + listBox.width / 2, y: listBox.y + listBox.height - 10 });
     await page.waitForFunction(() => document.querySelector('.mm-outline-list').scrollTop > 120);
     await send('touchCancel');
     const stoppedAt = await list.evaluate(el => el.scrollTop);
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.equal(await list.evaluate(el => el.scrollTop), stoppedAt);
+    assert.equal(await outline.locator('[data-drop-position], .is-dragging').count(), 0);
+    await list.evaluate(el => { el.scrollTop = 0; });
+    const beforeSwipe = await historySize();
+    const body = await row('条目 5').locator('.mm-outline-preview').boundingBox();
+    const x = body.x + body.width / 2, y = body.y + body.height / 2;
+    await send('touchStart', { x, y });
+    await send('touchMove', { x, y: y - 55 });
+    await send('touchMove', { x, y: y - 110 });
+    await send('touchEnd');
+    await page.waitForFunction(() => document.querySelector('.mm-outline-list').scrollTop > 30);
+    assert.equal(await historySize(), beforeSwipe);
     assert.equal(await outline.locator('[data-drop-position], .is-dragging').count(), 0);
     assert.deepEqual(errors, []);
     await page.close();
@@ -428,7 +444,7 @@ async function checkOutlineDrag(browser) {
         assert.deepEqual(desktop.errors, []);
         await checkOutlineDrag(browser);
         console.log('Touch outline: native navbar clearance, tab taps, folds, focus, links, IME guard, node edits, image picker, history and Markdown reload passed.');
-        console.log('Touch drag: child and both sibling zones, edge scrolling, subtree integrity, invalid drops, cancellation, undo/redo and Markdown reload passed.');
+        console.log('Touch drag: direct row hold, native swipe, child and sibling zones, edge scrolling, subtree integrity, cancellation, undo/redo and Markdown reload passed.');
     } finally {
         await browser.close();
     }

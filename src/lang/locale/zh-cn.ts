@@ -2,7 +2,6 @@
 
 export default {
     'Outline view': '大纲',
-    'Drag outline node': '拖动节点',
     'Insert images': '插入图片',
     'Unable to save image attachment': '图片保存失败。',
     'Map canvas': '画布',

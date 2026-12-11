@@ -12,7 +12,9 @@ type OutlineDrop = { node: INode; row: HTMLElement; position: DropPosition };
 type OutlineDrag = {
   node: INode;
   row: HTMLElement;
-  pointerId: number;
+  id: number;
+  touch: boolean;
+  holdTimer?: number;
   startX: number;
   startY: number;
   x: number;
@@ -107,10 +109,20 @@ export default class MindMapOutline {
     this.breadcrumb.hidden = true;
 
     this.list = this.make('div', 'mm-outline-list', this.element);
-    this.list.addEventListener('pointermove', this.moveDrag);
-    this.list.addEventListener('pointerup', this.endDrag);
+    this.list.addEventListener('pointermove', this.movePointerDrag);
+    this.list.addEventListener('pointerup', this.endPointerDrag);
     this.list.addEventListener('pointercancel', this.cancelPointerDrag);
     this.list.addEventListener('lostpointercapture', this.cancelPointerDrag);
+    this.list.addEventListener('pointerleave', event => {
+      if (!this.drag?.moved) this.cancelPointerDrag(event);
+    });
+    this.list.addEventListener('touchstart', this.startTouchDrag, { passive: true });
+    this.list.addEventListener('touchmove', this.moveTouchDrag, { passive: false });
+    this.list.addEventListener('touchend', this.endTouchDrag, { passive: false });
+    this.list.addEventListener('touchcancel', () => { if (this.drag?.touch) this.cancelDrag(); });
+    this.list.addEventListener('contextmenu', event => {
+      if (this.drag?.touch) event.preventDefault();
+    });
     this.win.addEventListener('blur', this.cancelDrag);
     const footer = this.make('div', 'mm-outline-footer', this.element);
     this.actions = this.make('div', 'mm-outline-dock', footer);
@@ -418,13 +430,53 @@ export default class MindMapOutline {
     return !!node && !node.virtualRoot && !node.virtualSource && !node.data.summaryTree;
   }
 
-  private startDrag(event: PointerEvent, node: INode, row: HTMLElement) {
-    if (event.button !== 0 || !event.isPrimary || this.drag || !this.active || this.draft || this.composing) return;
-    event.preventDefault();
-    this.list.setPointerCapture(event.pointerId);
-    const { clientX: x, clientY: y, pointerId } = event;
-    this.drag = { node, row, pointerId, startX: x, startY: y, x, y, moved: false };
+  private startDrag(target: Element, id: number, x: number, y: number, touch: boolean): OutlineDrag | undefined {
+    if (this.drag || !this.active || this.draft || this.composing ||
+        target.closest('button, a, input, textarea, select, [contenteditable="true"]')) return;
+    const row = target.closest<HTMLElement>('.mm-outline-row');
+    const node = row && this.rowNodes.get(row);
+    if (!node?.parent || !this.isTreeNode(node)) return;
+    return this.drag = { node, row, id, touch, startX: x, startY: y, x, y, moved: false };
   }
+
+  private startTouchDrag = (event: TouchEvent) => {
+    if (event.touches.length !== 1) {
+      if (this.drag?.touch) this.cancelDrag();
+      return;
+    }
+    const touch = event.changedTouches[0];
+    const drag = this.startDrag(event.target as Element, touch.identifier, touch.clientX, touch.clientY, true);
+    if (!drag) return;
+    // A swipe before this timer belongs to the native scroller.
+    drag.holdTimer = this.win.setTimeout(() => {
+      drag.holdTimer = undefined;
+      drag.row.classList.add('is-dragging');
+    }, 300);
+  };
+
+  private moveTouchDrag = (event: TouchEvent) => {
+    const drag = this.drag;
+    if (!drag?.touch) return;
+    const touch = Array.from(event.changedTouches).find(touch => touch.identifier === drag.id);
+    if (!touch) return;
+    if (event.touches.length !== 1 || !event.cancelable ||
+        (drag.holdTimer !== undefined && Math.hypot(touch.clientX - drag.startX, touch.clientY - drag.startY) >= 7)) {
+      this.cancelDrag();
+      return;
+    }
+    if (drag.holdTimer !== undefined) return;
+    event.preventDefault();
+    this.moveDrag(drag, touch.clientX, touch.clientY);
+  };
+
+  private endTouchDrag = (event: TouchEvent) => {
+    const drag = this.drag;
+    if (!drag?.touch) return;
+    const touch = Array.from(event.changedTouches).find(touch => touch.identifier === drag.id);
+    if (!touch) return;
+    if (drag.holdTimer === undefined && event.cancelable) event.preventDefault();
+    this.endDrag(drag, touch.clientX, touch.clientY);
+  };
 
   private findDrop(drag: OutlineDrag): OutlineDrop | undefined {
     const { x, y } = drag;
@@ -452,17 +504,24 @@ export default class MindMapOutline {
     if (drop) drop.row.dataset.dropPosition = drop.position;
   }
 
-  private moveDrag = (event: PointerEvent) => {
+  private movePointerDrag = (event: PointerEvent) => {
     const drag = this.drag;
-    if (drag?.pointerId !== event.pointerId) return;
-    drag.x = event.clientX;
-    drag.y = event.clientY;
+    if (!drag || drag.touch || drag.id !== event.pointerId) return;
+    if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= 7) {
+      this.list.setPointerCapture(event.pointerId);
+    }
+    this.moveDrag(drag, event.clientX, event.clientY);
+  };
+
+  private moveDrag(drag: OutlineDrag, x: number, y: number) {
+    drag.x = x;
+    drag.y = y;
     if (!drag.moved && Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 7) return;
     drag.moved = true;
     drag.row.classList.add('is-dragging');
     this.showDrop(this.findDrop(drag));
     if (this.dragFrame === undefined) this.dragFrame = this.win.requestAnimationFrame(this.scrollDrag);
-  };
+  }
 
   private scrollDrag = () => {
     this.dragFrame = undefined;
@@ -480,31 +539,35 @@ export default class MindMapOutline {
     this.dragFrame = this.win.requestAnimationFrame(this.scrollDrag);
   };
 
-  private endDrag = (event: PointerEvent) => {
+  private endPointerDrag = (event: PointerEvent) => {
     const drag = this.drag;
-    if (drag?.pointerId !== event.pointerId) return;
-    drag.x = event.clientX;
-    drag.y = event.clientY;
+    if (drag && !drag.touch && drag.id === event.pointerId) this.endDrag(drag, event.clientX, event.clientY);
+  };
+
+  private endDrag(drag: OutlineDrag, x: number, y: number) {
+    drag.x = x;
+    drag.y = y;
     const drop = drag.moved && this.map.getNodeById(drag.node.getId()) === drag.node ? this.findDrop(drag) : undefined;
     this.cancelDrag();
     if (!drop) return;
     this.map.execute('moveNodes', { nodes: [drag.node], dropNode: drop.node, type: drop.position });
     this.reveal(drag.node);
-  };
+  }
 
   private cancelPointerDrag = (event: PointerEvent) => {
-    if (this.drag?.pointerId === event.pointerId) this.cancelDrag();
+    if (this.drag && !this.drag.touch && this.drag.id === event.pointerId) this.cancelDrag();
   };
 
   private cancelDrag = () => {
     const drag = this.drag;
     if (!drag) return;
     this.drag = undefined;
+    this.win.clearTimeout(drag.holdTimer);
     if (this.dragFrame !== undefined) this.win.cancelAnimationFrame(this.dragFrame);
     this.dragFrame = undefined;
     this.showDrop();
     drag.row.classList.remove('is-dragging');
-    if (this.list.hasPointerCapture(drag.pointerId)) this.list.releasePointerCapture(drag.pointerId);
+    if (!drag.touch && this.list.hasPointerCapture(drag.id)) this.list.releasePointerCapture(drag.id);
   };
 
   private createRow(node: INode): Row {
@@ -522,12 +585,11 @@ export default class MindMapOutline {
     const caption = this.make('span', 'mm-outline-caption', content);
     const preview = this.make('div', 'mm-outline-preview', content);
     if (node.parent && this.isTreeNode(node)) {
-      const grip = this.make('span', 'mm-outline-drag-handle', element);
-      grip.setAttribute('aria-hidden', 'true');
-      grip.title = t('Drag outline node');
-      grip.innerHTML = '<svg viewBox="0 0 18 18" width="18" height="18" fill="currentColor"><circle cx="6" cy="4" r="1.4"/><circle cx="12" cy="4" r="1.4"/><circle cx="6" cy="9" r="1.4"/><circle cx="12" cy="9" r="1.4"/><circle cx="6" cy="14" r="1.4"/><circle cx="12" cy="14" r="1.4"/></svg>';
-      grip.addEventListener('pointerdown', event => this.startDrag(event, node, element));
-      grip.addEventListener('contextmenu', event => event.preventDefault());
+      element.classList.add('is-movable');
+      element.addEventListener('pointerdown', event => {
+        if (event.pointerType === 'touch' || event.button !== 0 || !event.isPrimary) return;
+        if (this.startDrag(event.target as Element, event.pointerId, event.clientX, event.clientY, false)) event.preventDefault();
+      });
     }
     element.addEventListener('click', event => {
       const target = event.target as Element;
