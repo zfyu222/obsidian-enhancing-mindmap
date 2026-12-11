@@ -290,6 +290,21 @@
   justify-content: flex-end;
   margin-top: 4px;
 }
+.mm-outline-draft-images:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  overflow-x: auto;
+}
+.mm-outline-draft-images img {
+  flex: 0 0 auto;
+  width: auto;
+  height: 58px;
+  max-width: 132px;
+  object-fit: contain;
+  border-radius: 6px;
+}
 .mm-outline-editor-actions button { min-width: 64px; }
 .mm-outline-insert-images { margin-inline-end: auto; }
 .mm-outline-mode-active .mm-page-tab,

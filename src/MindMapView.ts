@@ -14,7 +14,8 @@ import {
   WorkspaceLeaf,
   TFile,
   Notice,
-  Platform
+  Platform,
+  parseLinktext
 } from "obsidian";
 
 import MindMapPlugin from './main'
@@ -726,6 +727,23 @@ export class MindMapView extends TextFileView implements HoverParent {
     const path = await manager.getAvailablePathForAttachment(filename, sourcePath);
     const file = await this.app.vault.createBinary(path, await image.arrayBuffer());
     return '!' + manager.generateMarkdownLink(file, sourcePath);
+  }
+
+  renderImageEmbeds(container: HTMLElement, sourcePath: string) {
+    for (const embed of Array.from(container.querySelectorAll<HTMLElement>('.internal-embed[src]'))) {
+      if (embed.querySelector('img')) continue;
+      const { path } = parseLinktext(embed.getAttribute('src'));
+      const file = this.app.metadataCache.getFirstLinkpathDest(path, sourcePath);
+      if (!file || !supportedImageExtensions.includes(file.extension.toLowerCase())) continue;
+      const image = container.ownerDocument.createElement('img');
+      image.src = this.app.vault.getResourcePath(file);
+      image.alt = embed.getAttribute('alt') || file.basename;
+      for (const attribute of ['width', 'height']) {
+        if (embed.hasAttribute(attribute)) image.setAttribute(attribute, embed.getAttribute(attribute));
+      }
+      embed.replaceChildren(image);
+      embed.classList.add('image-embed', 'is-loaded');
+    }
   }
 
   getMdText(str: string) {

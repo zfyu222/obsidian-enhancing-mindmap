@@ -68,11 +68,21 @@ async function openFixture(browser, mobile) {
         }
         const obsidianStub = {
             Component, TextFileView, Menu, Plugin: class {}, PluginSettingTab: class {},
+            TFile: class {}, parseLinktext: src => ({ path: src.split('|')[0] }),
             Notice: class { constructor(text) { window.lastNotice = text; } },
             Platform: { isMobile: ${mobile}, isDesktop: ${!mobile} }, moment: { locale: () => 'zh-cn' },
             MarkdownRenderer: { async renderMarkdown(text, element) {
                 const paragraph = document.createElement('p');
-                if (text.startsWith('[[') && text.endsWith(']]')) {
+                if (text.includes('![[')) {
+                    for (const line of text.split('\\n')) {
+                        if (line.startsWith('![[') && line.endsWith(']]')) {
+                            const embed = document.createElement('span');
+                            embed.className = 'internal-embed';
+                            embed.setAttribute('src', line.slice(3, -2));
+                            paragraph.append(embed);
+                        } else paragraph.append(document.createTextNode(line));
+                    }
+                } else if (text.startsWith('[[') && text.endsWith(']]')) {
                     const anchor = document.createElement('a'); anchor.className = 'internal-link';
                     anchor.href = text.slice(2, -2); anchor.textContent = anchor.getAttribute('href'); paragraph.append(anchor);
                 } else if (text.startsWith(String.fromCharCode(96).repeat(3))) {
@@ -339,6 +349,10 @@ async function checkOutlineDrag(browser) {
 
         await page.evaluate(() => {
             window.importedImages = [];
+            view.app.metadataCache.getFirstLinkpathDest = (path, sourcePath) => {
+                if (sourcePath !== '项目笔记.md') throw new Error('Wrong image source note');
+                return importedImages.find(file => file.path === path);
+            };
             view.app.fileManager = {
                 async getAvailablePathForAttachment(name, sourcePath) {
                     if (sourcePath !== '项目笔记.md') throw new Error('Wrong source note');
@@ -348,9 +362,10 @@ async function checkOutlineDrag(browser) {
             };
             view.app.vault = {
                 async createBinary(path, data) {
-                    importedImages.push({ path, bytes: data.byteLength });
+                    importedImages.push({ path, bytes: data.byteLength, extension: path.split('.').pop(), basename: path.split('/').pop() });
                     return { path };
-                }
+                },
+                getResourcePath: () => 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
             };
         });
         await select('新标题');
@@ -375,6 +390,13 @@ async function checkOutlineDrag(browser) {
         const attachments = await page.evaluate(() => importedImages);
         assert.deepEqual(attachments.map(entry => entry.bytes), [3, 2]);
         assert.equal(mixed, ['图片前', ...attachments.map(entry => '![' + '[' + entry.path + ']]'), '图片后'].join('\n'));
+        const thumbnails = outline.locator('.mm-outline-draft-images img');
+        await thumbnails.nth(1).waitFor();
+        await page.waitForFunction(() => Array.from(document.querySelectorAll('.mm-outline-draft-images img')).every(img => img.naturalWidth > 0));
+        await input.fill('暂时移除图片');
+        await thumbnails.first().waitFor({ state: 'detached' });
+        await input.fill(mixed);
+        await thumbnails.nth(1).waitFor();
         assert.equal(await row('新标题').isVisible(), true);
         await save.tap();
         assert.ok((await page.evaluate(() => view.saved)).includes(attachments[0].path));
@@ -382,7 +404,13 @@ async function checkOutlineDrag(browser) {
         assert.equal(await row('新标题').isVisible(), true);
         await controls('redo').tap();
         await page.evaluate(() => view.setViewData(view.saved));
-        await outline.getByText(mixed, { exact: true }).waitFor();
+        const imageRow = outline.locator('.mm-outline-row').filter({ hasText: '图片前' });
+        await imageRow.locator('img').nth(1).waitFor();
+        await imageRow.locator('.mm-outline-preview').tap();
+        await controls('edit').tap();
+        await thumbnails.nth(1).waitFor();
+        await outline.getByRole('button', { name: '取消', exact: true }).tap();
+        await thumbnails.first().waitFor({ state: 'detached' });
         assert.equal(await page.evaluate(() => importedImages.length), 2);
 
         await select('摘录与笔记');

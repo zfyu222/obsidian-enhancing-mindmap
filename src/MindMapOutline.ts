@@ -68,6 +68,9 @@ export default class MindMapOutline {
   private readonly composer: HTMLElement;
   private readonly composerTitle: HTMLElement;
   private readonly input: HTMLTextAreaElement;
+  private readonly draftImages: HTMLElement;
+  private draftImageRenderer?: Component;
+  private draftImageTimer?: number;
   private readonly imageButton: HTMLButtonElement;
   private readonly saveButton: HTMLButtonElement;
   private readonly undoButton: HTMLButtonElement;
@@ -125,8 +128,17 @@ export default class MindMapOutline {
     this.input = this.make('textarea', 'mm-outline-input', label);
     this.input.rows = 3;
     this.input.addEventListener('compositionstart', () => { this.composing = true; });
-    this.input.addEventListener('compositionend', () => { this.composing = false; this.updateControls(); });
-    this.input.addEventListener('input', () => this.updateControls());
+    this.input.addEventListener('compositionend', () => {
+      this.composing = false;
+      this.updateControls();
+      this.queueDraftImages();
+    });
+    this.input.addEventListener('input', () => {
+      this.updateControls();
+      if (!this.composing) this.queueDraftImages();
+    });
+    this.draftImages = this.make('div', 'mm-outline-draft-images', this.composer);
+    this.draftImages.hidden = true;
     const editorActions = this.make('div', 'mm-outline-editor-actions', this.composer);
     this.imageButton = this.make('button', 'mm-outline-insert-images', editorActions);
     this.imageButton.type = 'button';
@@ -234,9 +246,11 @@ export default class MindMapOutline {
     this.input.focus({ preventScroll: true });
     this.input.setSelectionRange(this.input.value.length, this.input.value.length);
     this.updateControls();
+    this.renderDraftImages();
   }
 
   private closeEditor(focus = false) {
+    this.clearDraftImages();
     this.draft = undefined;
     this.composing = false;
     this.composer.hidden = true;
@@ -275,6 +289,39 @@ export default class MindMapOutline {
     this.reveal();
   }
 
+  private queueDraftImages() {
+    this.win.clearTimeout(this.draftImageTimer);
+    this.draftImageTimer = this.win.setTimeout(() => this.renderDraftImages(), 180);
+  }
+
+  private clearDraftImages() {
+    this.win.clearTimeout(this.draftImageTimer);
+    if (this.draftImageRenderer) this.renderer.removeChild(this.draftImageRenderer);
+    this.draftImageRenderer = undefined;
+    this.draftImages.hidden = true;
+    this.draftImages.replaceChildren();
+  }
+
+  private renderDraftImages() {
+    this.win.clearTimeout(this.draftImageTimer);
+    const text = this.input.value;
+    if (!this.draft || !text.includes('![')) {
+      this.clearDraftImages();
+      return;
+    }
+    if (this.draftImageRenderer) this.renderer.removeChild(this.draftImageRenderer);
+    const renderer = this.draftImageRenderer = this.renderer.addChild(new Component());
+    const preview = this.doc.createElement('div');
+    void this.renderMarkdown(text, preview, renderer).then(() => {
+      if (this.draftImageRenderer !== renderer || this.input.value !== text) return;
+      const images = Array.from(preview.querySelectorAll('img'));
+      this.draftImages.replaceChildren(...images);
+      this.draftImages.hidden = !images.length;
+    }).catch(() => {
+      if (this.draftImageRenderer === renderer) this.clearDraftImages();
+    });
+  }
+
   private pickDraftImages() {
     const draft = this.draft;
     if (!draft || draft.importingImages || this.composing) return;
@@ -298,6 +345,7 @@ export default class MindMapOutline {
         const before = position > 0 && text[position - 1] !== '\n' ? '\n' : '';
         const after = position < text.length && text[position] !== '\n' ? '\n' : '';
         this.input.setRangeText(before + embeds.join('\n') + after, position, position, 'end');
+        this.renderDraftImages();
       } catch (_) {
         if (current()) new Notice(t('Unable to save image attachment'));
       } finally {
@@ -523,7 +571,13 @@ export default class MindMapOutline {
       return;
     }
     row.renderer = this.renderer.addChild(new Component());
-    void MarkdownRenderer.renderMarkdown(text, preview, this.map.path || '', row.renderer).catch(renderPlain);
+    void this.renderMarkdown(text, preview, row.renderer).catch(renderPlain);
+  }
+
+  private async renderMarkdown(text: string, container: HTMLElement, renderer: Component) {
+    const sourcePath = this.view.file?.path || this.map.path || '';
+    await MarkdownRenderer.renderMarkdown(text, container, sourcePath, renderer);
+    this.view.renderImageEmbeds(container, sourcePath);
   }
 
   render() {
@@ -609,6 +663,7 @@ export default class MindMapOutline {
   }
 
   destroy() {
+    this.clearDraftImages();
     this.win.removeEventListener('blur', this.cancelDrag);
     if (this.frame !== undefined) this.win.cancelAnimationFrame(this.frame);
     this.map.off('toolbarChange', this.queueRender);
