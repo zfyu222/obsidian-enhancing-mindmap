@@ -169,6 +169,53 @@ async function checkNavbarClearance(page) {
     });
 }
 
+async function checkDeepOutline(browser, dir) {
+    const { page, errors } = await openFixture(browser, true);
+    await page.evaluate(() => view.setViewData([
+        '# 阅读计划', '', '## 自然科学',
+        ...['天文学', '太阳系', '行星', '类地行星', '地球', '大气层',
+            '对流层', '天气现象', '降水', '为什么夏天的午后常常会出现短时强降雨？']
+            .map((name, i) => '\t'.repeat(i) + '- ' + name),
+        '\t\t\t\t- 火星', '\t\t\t- 巨行星'
+    ].join('\n')));
+    const levels = page.locator('.mm-outline-level:not([hidden])');
+    await levels.first().waitFor();
+    assert.deepEqual(await levels.allTextContents(), ['5','6','7','8','9','10','11','12','7','6']);
+    for (const width of [320, 390]) {
+        await page.setViewportSize({width, height: 844});
+        const boxes = await levels.evaluateAll(tags => tags.map(tag => {
+            const row = tag.parentElement;
+            const mark = tag.getBoundingClientRect();
+            const fold = row.querySelector('button').getBoundingClientRect();
+            const body = row.querySelector('.mm-outline-content').getBoundingClientRect();
+            return { x: mark.x, clear: mark.right <= fold.left + 0.1 && fold.width >= 44,
+                width: body.width, y: row.querySelector('.mm-outline-preview').getBoundingClientRect().top - body.top };
+        }));
+        assert.ok(boxes.every(b => b.clear && b.width === boxes[0].width && b.y === 10));
+        assert.ok(boxes.slice(1, 7).every((b, i) => b.x > boxes[i].x));
+        assert.equal(boxes[1].x, boxes.at(-1).x);
+        assert.equal(boxes[2].x, boxes.at(-2).x);
+        await page.screenshot({path: path.join(dir, 'depth-' + width + '.png')});
+    }
+    const fold = page.locator('.mm-outline-row').filter({hasText:'类地行星'}).locator('button');
+    await fold.tap();
+    assert.deepEqual(await levels.allTextContents(), ['5','6','6']);
+    await fold.tap();
+    assert.equal(await levels.count(), 10);
+    await page.addStyleTag({content: `:root{--background-primary:#202127;--background-secondary:#30313a;
+        --text-normal:#ececf1;--text-muted:#b2b4c5;--text-accent:#b7afff;--interactive-accent:#7063cc;
+        --background-modifier-border:#494856}body{background:var(--background-primary);color:var(--text-normal)}`});
+    await page.locator('.mm-outline-preview').getByText('类地行星', {exact:true}).tap();
+    await page.screenshot({path: path.join(dir, 'depth-dark.png')});
+    await page.locator('.mm-outline [data-action="more"]').tap();
+    await page.getByRole('button', {name:'聚焦此分支'}).tap();
+    assert.deepEqual(await levels.allTextContents(), ['5','6','7']);
+    await page.getByRole('button', {name:'整张导图'}).tap();
+    assert.equal(await levels.count(), 10);
+    assert.deepEqual(errors, []);
+    await page.close();
+}
+
 async function checkOutlineDrag(browser) {
     const { page, errors } = await openFixture(browser, true);
     await page.evaluate(() => view.setViewData([
@@ -442,6 +489,7 @@ async function checkOutlineDrag(browser) {
         await desktop.page.locator('.mm-toolbar [data-action="outline"]').click();
         assert.equal(await desktop.page.locator('.mm-outline').isVisible(), true);
         assert.deepEqual(desktop.errors, []);
+        await checkDeepOutline(browser, dir);
         await checkOutlineDrag(browser);
         console.log('Touch outline: native navbar clearance, tab taps, folds, focus, links, IME guard, node edits, image picker, history and Markdown reload passed.');
         console.log('Touch drag: direct row hold, native swipe, child and sibling zones, edge scrolling, subtree integrity, cancellation, undo/redo and Markdown reload passed.');

@@ -145,16 +145,51 @@
 }
 
 .mm-outline-row {
+  --mm-indent: clamp(9px, 3vw, 18px);
+  position: relative;
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr);
   align-items: start;
   min-height: 46px;
   max-width: 800px;
   margin: 2px auto;
-  padding: 0 10px 0 calc(var(--mm-outline-depth, 0) * clamp(9px, 3vw, 18px));
+  padding: 0 10px 0 calc(var(--mm-outline-depth, 0) * var(--mm-indent));
   border: 1px solid transparent;
   border-radius: 10px;
   cursor: pointer;
+}
+
+.mm-outline-level {
+  --mm-offset: calc((4 * var(--mm-indent) - 22px) * var(--mm-step) / 6);
+  position: absolute;
+  top: 12px;
+  left: var(--mm-offset);
+  min-width: 22px;
+  line-height: 20px;
+  border-radius: 7px;
+  background: var(--background-secondary);
+  background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary));
+  color: var(--text-accent, var(--interactive-accent));
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+}
+.mm-outline-level::before {
+  content: "";
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  width: var(--mm-offset);
+  height: 1px;
+  background: currentColor;
+  opacity: .45;
+}
+.mm-outline-row[aria-current="true"] .mm-outline-level {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
 }
 
 .mm-outline-row[aria-current="true"] {

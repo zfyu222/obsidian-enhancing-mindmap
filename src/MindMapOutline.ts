@@ -24,6 +24,7 @@ type OutlineDrag = {
 type Row = {
   element: HTMLElement;
   marker: HTMLButtonElement;
+  level: HTMLElement;
   caption: HTMLElement;
   preview: HTMLElement;
   renderer?: Component;
@@ -576,6 +577,8 @@ export default class MindMapOutline {
     element.dataset.nodeId = node.getId();
     this.rowNodes.set(element, node);
     element.tabIndex = 0;
+    const level = this.make('span', 'mm-outline-level', element);
+    level.setAttribute('role', 'img');
     const marker = this.button(element, 'fold', 'Collapse node', () => {
       this.commit();
       this.map.execute(node.isExpand ? 'collapseNode' : 'expandNode', { node });
@@ -613,7 +616,7 @@ export default class MindMapOutline {
       this.commit();
       this.select(node);
     });
-    return { element, marker, caption, preview };
+    return { element, marker, level, caption, preview };
   }
 
   private updatePreview(row: Row, node: INode) {
@@ -682,8 +685,14 @@ export default class MindMapOutline {
       row.element.style.setProperty('--mm-outline-depth', String(Math.min(depth, 4)));
       row.element.classList.toggle('is-root', depth === 0);
       const kind = node.data.summaryRoot ? t('Outline summary') : node.virtualRoot ? t('Outline virtual branch') : '';
-      const level = depth > 4 ? `${t('Outline level')} ${depth + 1}` : '';
-      row.caption.textContent = [kind, level].filter(Boolean).join(' · ');
+      // Once text indentation stops, step the level marker across the existing gutter.
+      row.level.hidden = depth < 4;
+      if (!row.level.hidden) {
+        row.level.textContent = String(depth + 1);
+        row.level.setAttribute('aria-label', `${t('Outline level')} ${depth + 1}`);
+        row.level.style.setProperty('--mm-step', String(Math.min(depth - 4, 6)));
+      }
+      row.caption.textContent = kind;
       row.caption.hidden = !row.caption.textContent;
       if (row.element !== position) this.list.insertBefore(row.element, position);
       position = row.element.nextSibling;
