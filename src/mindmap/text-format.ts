@@ -139,7 +139,7 @@ export default class TextFormatMenu {
         const saved = editorSelection(node.contentEl);
         if (!saved && (editing || (event.target as Element).closest?.('a, button, input'))) return false;
         const doc: Document = node.contentEl.ownerDocument, menu = doc.createElement('div');
-        menu.className = 'mm-text-format-menu'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', t(saved ? 'Text format' : 'Node style'));
+        menu.className = 'mm-text-format-menu'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', t(saved ? 'Text format' : 'Outline node actions'));
         this.element = menu;
         const action = (label: string, run: () => void, disabled = false) => {
             const el = doc.createElement('button'); el.type = 'button'; el.textContent = label;
@@ -152,6 +152,25 @@ export default class TextFormatMenu {
         if (!saved) {
             const selected = this.map.getSelectedNodes();
             const targets = selected.includes(node) ? selected : [node];
+            this.map.finishEditingForHistory();
+            this.map.setSelectedNodes(targets, node, false);
+            const separator = () => menu.appendChild(doc.createElement('div')).className = 'mm-text-format-separator';
+            const roots = this.map.getSelectedRoots();
+            action(t('Copy node'), () => void this.map.copyToClipboard());
+            action(t('Cut node'), () => void this.map.cutSelectedNodes(),
+                !roots.length || roots.some((n: any) => !n.parent && !n.data.summaryRoot));
+            action(t('Paste node'), () => void this.map.pasteFromClipboard());
+            if (targets.length === 1) {
+                separator();
+                action(t('Add child'), () => {
+                    if (!node.isExpand) node.expand();
+                    this.map.execute('addChildNode', {parent: node});
+                });
+                if (node.parent) action(t('Add sibling'), () => {
+                    this.map.execute('addSiblingNode', {parent: node.parent, index: node.parent.children.indexOf(node) + 1});
+                });
+            }
+            separator();
             action(t('Copy style'), () => this.map.copyNodeStyle(node));
             action(t('Paste style'), () => this.map.pasteNodeStyle(targets), !styleClipboard.node);
         } else {

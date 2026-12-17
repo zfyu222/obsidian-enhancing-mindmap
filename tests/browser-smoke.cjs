@@ -1019,6 +1019,9 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
             beforeNodeStylePaste.map(node=>({preset:node.preset,local:node.local})));
         const rightClickTarget = await page.evaluate(()=>stylePasteTargets[0].getId());
         await page.locator('[data-id="'+rightClickTarget+'"] .mm-node-content').click({button:'right'});
+        await page.getByRole('menuitem',{name:'Copy node',exact:true}).click();
+        assert.equal(await page.evaluate(()=>testClipboard()===testMap.copyNode() && testMap.getSelectedNodes().length===stylePasteTargets.length),true);
+        await page.locator('[data-id="'+rightClickTarget+'"] .mm-node-content').click({button:'right'});
         await page.getByRole('menuitem',{name:'Paste style',exact:true}).click();
         assert.equal(await page.evaluate(()=>stylePasteTargets.every(node=>node.data.nodeStyle?.width===420)),true);
         await page.evaluate(()=>{testMap.undo();testMap.undo();testMap.setSelectedNodes([testMap.root]);});

@@ -242,6 +242,7 @@ export default {
   "Save success":"保存成功",
   "Toggle markdown/mindmap":"切换为 markdown 或 mindmap 模式",
   "Copy node":"复制",
+  "Cut node":"剪切",
   "Paste node":"粘贴",
   "Export to html":"导出为 html",
 
