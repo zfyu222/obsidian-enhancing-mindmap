@@ -626,6 +626,10 @@ export class MindMapView extends TextFileView implements HoverParent {
     this.foreignBaselineMap().set(page.meta.id, treeMarkdown(root, this.plugin.settings.headLevel));
   }
 
+  unresolvedLink() {
+    new Notice(t('No unique linked node'));
+  }
+
   setEphemeralState(state: any) {
     super.setEphemeralState(state);
     this.searchNavigation.receive(state);

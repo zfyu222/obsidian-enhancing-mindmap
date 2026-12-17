@@ -1,6 +1,7 @@
 // 简体中文
 
 export default {
+    'No unique linked node': '无法唯一定位节点，请检查引用或补充父级标题。',
     'Outline view': '大纲',
     'Insert images': '插入图片',
     'Unable to save image attachment': '图片保存失败。',

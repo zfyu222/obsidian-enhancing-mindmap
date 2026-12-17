@@ -2,7 +2,7 @@ import { convertXmind, MAX_XMIND_BYTES, XmindImport } from './mindmap/import/xmi
 import { normalizePresets, normalizeNodeStyle } from './nodeStyles';
 import { normalizeTextPresets, textPresetStyles, TextPreset } from './mindmap/text-presets';
 import { normalizeViewHistoryOptions } from './mindmap/view-history-options';
-import { isSearchResultState } from './search/navigation';
+import { isSearchResultState, linkSubpath } from './search/navigation';
 import {
   Plugin,
   WorkspaceLeaf,
@@ -1470,7 +1470,7 @@ export default class MindMapPlugin extends Plugin {
               state.type === "markdown" &&
               state.state?.file &&
               // And the current mode of the file is not set to markdown
-              (isSearchResultState(rest[0]) || self.mindmapFileModes[this.id || state.state.file] !== "markdown")
+              (isSearchResultState(rest[0]) || linkSubpath(rest[0]) || self.mindmapFileModes[this.id || state.state.file] !== "markdown")
             ) {
               // Then check for the kanban frontMatterKey
               const cache = self.app.metadataCache.getCache(state.state.file);

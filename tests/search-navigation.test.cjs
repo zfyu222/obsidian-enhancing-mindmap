@@ -56,6 +56,9 @@ test('view receives ephemeral state and the existing leaf routing preserves the 
  const plugin={_loaded:true,mindmapFileModes:{leaf:'markdown'},app:{metadataCache:{getCache:path=>path==='map.md'?{frontmatter:{'mindmap-plugin':'basic'}}:{}}},register(){}};
  Plugin.prototype.registerMonkeyAround.call(plugin);let received;const wrapped=wrappers.setViewState(function(...args){received=args;});const leaf={id:'leaf'};
  const ephemeral=state(raw,'Other');wrapped.call(leaf,{type:'markdown',state:{file:'map.md'}},ephemeral);assert.equal(received[0].type,'mindmapView');assert.equal(received[1],ephemeral);
+ const link={subpath:'#Other'};
+ wrapped.call(leaf,{type:'markdown',state:{file:'map.md'}},link);assert.equal(received[0].type,'mindmapView');assert.equal(received[1],link);
+ wrapped.call(leaf,{type:'markdown',state:{file:'plain.md'}},link);assert.equal(received[0].type,'markdown');
  wrapped.call(leaf,{type:'markdown',state:{file:'map.md'}},{focus:true});assert.equal(received[0].type,'markdown');
  wrapped.call(leaf,{type:'markdown',state:{file:'plain.md'}},ephemeral);assert.equal(received[0].type,'markdown');
 });
@@ -93,4 +96,31 @@ test('rapid file renders discard obsolete initialization and closing a view canc
  view.setViewData('# First');view.file={path:'second.md'};view.setViewData('# Second');
  await new Promise(resolve=>setTimeout(resolve,140));assert.equal(maps[0].inits,undefined);assert.equal(maps[1].inits,1);assert.deepEqual(flushed,['# Second']);
  view.firstInit=true;view.setViewData('# Closed');await view.onClose();await new Promise(resolve=>setTimeout(resolve,140));assert.equal(maps[2].inits,undefined);
+});
+
+test('wikilink headings, scoped titles, block IDs and stable node markers share the navigation queue',()=>{
+ const note='# Root\n## Alpha\nbody\n- **方案** ^old-id\n## Beta\n- 方案 <!-- mm:node {"id":"stable"} -->';
+ const {view,map}=fixture(note),nav=view.searchNavigation;
+ const [a,b]=map.root.children;
+ let notices=0;view.unresolvedLink=()=>notices++;
+ const open=subpath=>View.prototype.setEphemeralState.call(view,{subpath});
+ view.searchReady=false;
+ open('#Beta');open('#Alpha#方案');a.isExpand=false;
+ view.searchReady=true;nav.flush();
+ assert.equal(map.selected[0],a.children[0]);assert.ok(a.isExpand);
+ open('#^stable');assert.equal(map.selected[0],b.children[0]);
+ open('#方案');open('#^missing');assert.equal(notices,2);assert.equal(map.selected[0],b.children[0]);
+ open('#^old-id');assert.equal(map.selected[0],a.children[0]);
+ open('#alpha');assert.equal(map.selected[0],a);
+ open('');assert.equal(map.selected[0],a);nav.clear();
+});
+
+test('encoded headings, literal hash characters and plain notes without subpaths',()=>{
+ const {view,map}=fixture('# Root\n- C#\n- C\n- 接口约定');
+ view.searchNavigation.receive({subpath:'#C#'});
+ assert.equal(map.selected[0],map.root.children[0]);
+ view.searchNavigation.receive({subpath:'#'+encodeURIComponent('接口约定')});
+ assert.equal(map.selected[0],map.root.children[2]);
+ assert.equal(navigation.searchRequest({subpath:''}),null);
+ view.searchNavigation.clear();
 });

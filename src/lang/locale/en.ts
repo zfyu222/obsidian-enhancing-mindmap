@@ -1,6 +1,7 @@
 // English
 
 export default {
+    'No unique linked node': 'Could not identify a unique node. Check the link or include its parent heading.',
     'Outline view': 'Outline',
     'Insert images': 'Insert images',
     'Unable to save image attachment': 'Could not save the images.',

@@ -14,7 +14,7 @@ function visit(node) {
     ts.forEachChild(node, visit);
 }
 visit(source);
-const names = ['isSearchResultState','searchRequest','sourceNodeAtLine','sameSourceTree','resolveSearchNode','centerSearchNode','SearchNavigation','validateRelations','extractRelations','relationsMarkdown','relationCurve','RelationManager','renderDefaultNodeStyleSettings', 'normalizeNodeBoxStyle', 'renderNodeBoxControls', 'normalizeNodeStyle', 'effectiveNodeStyle', 'snapshotNodeStyle', 'validPresetName', 'normalizePresets', 'findPreset', 'renamePreset', 'styleMarker', 'readStyleMarker', 'applyNodeStyle', 'MindMapPanel', 'renderStylePresetSettings', 'renderPresetColorPicker', 'keepLastIndex', '__awaiter', 'uuid', 'selectionRoots', 'containsNode', 'selectionRect', 'intersectsRect', 'clipboardAction', 'serializeForest', 'parseSubtree', 'Command', 'StyleNodes', 'ChangeNodeStyle', 'Layout', 'AddNode', 'ChangeNodeText', 'RemoveNodes', 'MoveNodes', 'PasteNode', 'History', 'Exec', 'MindMap', 'MindMapToolbar', 'SummaryTransaction', 'SummaryManager', 'validateSummary', 'summaryMarkdown', 'extractSummaries', 'START', 'END', 'TextFormatMenu', 'formatSelection', 'applyEditorStyle', 'editorSelection', 'selectEditorOffsets'];
+const names = ['linkSubpath','resolveOutlineLink','isSearchResultState','searchRequest','sourceNodeAtLine','sameSourceTree','resolveSearchNode','centerSearchNode','SearchNavigation','validateRelations','extractRelations','relationsMarkdown','relationCurve','RelationManager','renderDefaultNodeStyleSettings', 'normalizeNodeBoxStyle', 'renderNodeBoxControls', 'normalizeNodeStyle', 'effectiveNodeStyle', 'snapshotNodeStyle', 'validPresetName', 'normalizePresets', 'findPreset', 'renamePreset', 'styleMarker', 'readStyleMarker', 'applyNodeStyle', 'MindMapPanel', 'renderStylePresetSettings', 'renderPresetColorPicker', 'keepLastIndex', '__awaiter', 'uuid', 'selectionRoots', 'containsNode', 'selectionRect', 'intersectsRect', 'clipboardAction', 'serializeForest', 'parseSubtree', 'Command', 'StyleNodes', 'ChangeNodeStyle', 'Layout', 'AddNode', 'ChangeNodeText', 'RemoveNodes', 'MoveNodes', 'PasteNode', 'History', 'Exec', 'MindMap', 'MindMapToolbar', 'SummaryTransaction', 'SummaryManager', 'validateSummary', 'summaryMarkdown', 'extractSummaries', 'START', 'END', 'TextFormatMenu', 'formatSelection', 'applyEditorStyle', 'editorSelection', 'selectEditorOffsets'];
 names.push('GraftManager','validateGrafts','extractGrafts','graftsMarkdown','validGraftGraph','CollapseNode','ExpandNode');
 names.push('treeMarkdown','splitPages','parseMarker','newPageId','cleanPageName','PAGE_PREFIX','PAGE_PATTERN','ID_PATTERN','MAX_NAME','S4');
 names.push('PageTabs');
@@ -1236,6 +1236,12 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
         await page.waitForTimeout(160);
         assert.equal(await page.evaluate(()=>searchMap.selectNode===searchMap.root.children[0].children[0]),true);
         assert.equal(await page.evaluate(()=>searchMap.root.children[0].isExpand),true);
+        await page.evaluate(()=>{
+            searchNav.receive({subpath:'#^folded'});
+            searchMap.root.children[0].isExpand=false;
+            searchNav.receive({subpath:'#Parent#Same keyword'});
+        });
+        assert.equal(await page.evaluate(()=>searchMap.root.children[0].isExpand && searchMap.selectNode===searchMap.root.children[0].children[0]),true);
         const centerDelta=await page.evaluate(()=>{const v=searchMap.containerEL,b=v.getBoundingClientRect(),n=searchMap.selectNode.containEl.getBoundingClientRect();return{x:n.left+n.width/2-b.left-v.clientWidth/2,y:n.top+n.height/2-b.top-v.clientHeight/2};});
         assert.ok(Math.abs(centerDelta.x)<2&&Math.abs(centerDelta.y)<2,JSON.stringify(centerDelta));
         assert.equal(await page.evaluate(()=>searchMap.mindScale),150);

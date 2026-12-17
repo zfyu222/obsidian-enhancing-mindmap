@@ -6,13 +6,23 @@ import { splitPages } from '../pages/model';
 export function isSearchResultState(state: any) {
     return !!state && typeof state.match?.content === 'string' && Array.isArray(state.match.matches);
 }
-export function searchRequest(state: any) {
+export function linkSubpath(state: any): string {
+    const path = state?.subpath;
+    if (typeof path !== 'string' || !path.startsWith('#')) return '';
+    const anchor = path.slice(1).trim();
+    try { return decodeURIComponent(anchor); } catch { return anchor; }
+}
+
+type NavigationRequest = {line: number; content?: string} | {anchor: string};
+export function searchRequest(state: any): NavigationRequest | null {
     if (!state || typeof state !== 'object') return null;
     if (isSearchResultState(state)) {
         const content=state.match.content;
         const match=state.match.matches.find((m:any)=>Array.isArray(m)&&Number.isInteger(m[0])&&Number.isInteger(m[1])&&m[0]>=0&&m[1]>=m[0]&&m[1]<=content.length);
         if(match)return {line:content.slice(0,match[0]).split('\n').length-1,content};
     }
+    const anchor = linkSubpath(state);
+    if (anchor) return {anchor};
     const line=state.startLoc?.line ?? state.line;
     return Number.isInteger(line)&&line>=0 ? {line,content:undefined as string|undefined} : null;
 }
@@ -72,7 +82,71 @@ export function sourceNodeAtLine(raw: string, line: number, view: any): any {
 export function sameSourceTree(a:any,b:any):boolean {
     return !!a&&!!b&&a.text===b.text&&(a.children||[]).length===(b.children||[]).length&&(a.children||[]).every((child:any,index:number)=>sameSourceTree(child,b.children[index]));
 }
-export function resolveSearchNode(view:any,request:NonNullable<ReturnType<typeof searchRequest>>) {
+// Link targets are relative to the whole file, not the active page. Inspect the
+// live tree for unsaved edits, and the parsed data of other pages without opening them.
+export function resolveOutlineLink(view: any, anchor: string): any {
+    const normalize = (value: string) => value.trim().replace(/\s+/g, ' ').normalize('NFC').toLowerCase();
+    const title = (value: string) => normalize(value.split('\n', 1)[0]
+        .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, target, label) => label || target)
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/<\/?(?:span|u|em|strong|b|i)\b[^>]*>/gi, '')
+        .replace(/(\*\*|__|~~|==|\x60|\*)(.+?)\1/g, '$2'));
+    const block = anchor.startsWith('^') ? anchor.slice(1) : '';
+    const parts = anchor.split('#').map(title);
+    const fullTitle = title(anchor);
+    if (!fullTitle || anchor === '^') return null;
+    type Hit = {pageId?: string; live?: any};
+    const hits: Hit[] = [];
+    const scan = (root: any, page: any, live: boolean) => {
+        const ancestors: string[] = [];
+        const stack = [{node: root, depth: 0}];
+        while (stack.length) {
+            const {node, depth} = stack.pop()!;
+            if (node.virtualSource) continue;
+            const data = live ? node.data : node;
+            const id = live ? node.getId() : data.id;
+            let match = id === block && !!block;
+            if (!block) {
+                ancestors.length = depth;
+                ancestors.push(title(data.text || ''));
+                // Match an explicit ancestor chain as a suffix, e.g. #方案#同步.
+                const offset = ancestors.length - parts.length;
+                match = ancestors[depth] === fullTitle ||
+                    (offset >= 0 && parts.every((part, i) => !!part && ancestors[offset + i] === part));
+            }
+            if (match) hits.push({pageId: page?.meta.id, live: live ? node : undefined});
+            if (hits.length > 1) return;
+            for (let i = node.children.length - 1; i >= 0; i--)
+                stack.push({node: node.children[i], depth: depth + 1});
+        }
+    };
+    const scanActive = () => {
+        scan(view.mindmap.root, null, true);
+        for (const item of view.mindmap.summaries?.items || []) if (item.root) scan(item.root, null, true);
+    };
+    scanActive();
+    for (const page of view.pages || []) {
+        if (page.meta.id === view.activePageId || hits.length > 1) continue;
+        if (block && !page.data && !page.content.includes(block)) continue;
+        scan(view.pageData(page), page, false);
+        for (const item of page.summaries.entries) scan(item.root, page, false);
+    }
+    if (!hits.length && block) {
+        // Obsidian also supports a block ID on a separate continuation line.
+        const line = view.app?.metadataCache?.getFileCache(view.file)?.blocks?.[block]?.position?.end?.line;
+        const source = Number.isInteger(line) ? view.data.split('\n')[line]?.trimEnd() : '';
+        if (source?.endsWith('^' + block)) return resolveSearchNode(view, {line});
+    }
+    if (hits.length !== 1) return null;
+    if (hits[0].live) return hits[0].live;
+    view.setActivePage(hits[0].pageId);
+    // Unmarked summary children receive runtime IDs only when their page opens.
+    hits.splice(0);
+    scanActive();
+    return hits.length === 1 ? hits[0].live : null;
+}
+
+export function resolveSearchNode(view:any,request:NonNullable<ReturnType<typeof searchRequest>>): any {
+    if ('anchor' in request) return resolveOutlineLink(view, request.anchor);
     const raw=request.content ?? view.data,target=sourceNodeAtLine(raw,request.line,view);if(!target)return null;
     // A hit on another page must be shown there before the node can be selected.
     if(typeof view.setActivePage==='function'&&target.pageId&&view.activePageId&&target.pageId!==view.activePageId)view.setActivePage(target.pageId);
@@ -111,7 +185,11 @@ export class SearchNavigation {
         if(map.isComposing)return;
         view.outline?.commit();
         map.finishEditingForHistory();
-        const node=resolveSearchNode(view,pending.request);if(!node)return;
+        const node=resolveSearchNode(view,pending.request);
+        if(!node) {
+            if ('anchor' in pending.request) view.unresolvedLink?.();
+            return;
+        }
         // resolveSearchNode may switch to the page that owns the hit.
         const active=view.mindmap;if(!active)return;
         active.relations?.cancel();active.textFormatMenu?.close();
@@ -122,7 +200,7 @@ export class SearchNavigation {
         if (view.outline?.active) {
             active.refresh();
             active.setSelectedNodes([node], node, false);
-            view.outline.reveal(node);
+            view.outline.reveal(node, 'center');
             return;
         }
         active.refresh();active.setSelectedNodes([node],node);centerSearchNode(active,node);

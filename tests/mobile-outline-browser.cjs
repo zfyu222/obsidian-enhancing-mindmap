@@ -40,6 +40,7 @@ async function openFixture(browser, mobile) {
         }
         class TextFileView extends Component {
             constructor(leaf) { super(); this.leaf = leaf; this.contentEl = leaf.host; this.app = leaf.app; }
+            setEphemeralState() {}
             requestSave() { this.saved = this.getViewData(); this.writes = (this.writes || 0) + 1; }
             async save() { this.requestSave(); }
             async onUnloadFile() { await this.save(); }
@@ -167,6 +168,28 @@ async function checkNavbarClearance(page) {
         document.body.classList.remove('auto-full-screen');
         document.body.classList.add('is-floating-nav');
     });
+}
+
+async function checkOutlineLinks(browser) {
+    const {page, errors} = await openFixture(browser, true);
+    const open = subpath => page.evaluate(subpath => {
+        view.setEphemeralState({subpath});
+        return [view.activePageId, view.mindmap.selectNode?.data.text];
+    }, subpath);
+    assert.deepEqual(await open('#待归档'), ['p2','待归档']);
+    assert.deepEqual(await open('#^books'), ['p1','阅读方法']);
+    assert.deepEqual(await open('#^summary'), ['p1','先看目录，再确定精读章节']);
+    assert.deepEqual(await open('#每周整理一次笔记'), ['p1','每周整理一次笔记']);
+    await page.evaluate(() => view.setViewData(['# 导图', ...Array.from({length:40}, (_,i) => '## 节点'+i)].join('\n\n')));
+    await open('#节点23');
+    const delta = await page.evaluate(() => {
+        const list = document.querySelector('.mm-outline-list').getBoundingClientRect();
+        const row = document.querySelector('.mm-outline-row[aria-current=true]').getBoundingClientRect();
+        return (row.top+row.bottom-list.top-list.bottom)/2;
+    });
+    assert.ok(Math.abs(delta)<2, String(delta));
+    assert.deepEqual(errors, []);
+    await page.close();
 }
 
 async function checkDeepOutline(browser, dir) {
@@ -486,9 +509,25 @@ async function checkOutlineDrag(browser) {
         const desktop = await openFixture(browser, false);
         assert.equal(await desktop.page.locator('.mm-viewport').isVisible(), true);
         assert.equal(await desktop.page.locator('#host').evaluate(el => getComputedStyle(el).paddingBottom), '0px');
+        await desktop.page.evaluate(() => {
+            const map = view.mindmap;
+            map.getNodeById('books').collapse();
+            view.setEphemeralState({subpath:'#每周整理一次笔记'});
+        });
+        await desktop.page.waitForTimeout(450);
+        const hit = await desktop.page.evaluate(() => {
+            const map = view.mindmap, viewport = map.containerEL, box = viewport.getBoundingClientRect();
+            const node = map.selectNode, rect = node.containEl.getBoundingClientRect();
+            return {text:node.data.text, expanded:node.parent.isExpand,
+                dx:rect.left + rect.width/2 - box.left - viewport.clientLeft - viewport.clientWidth/2,
+                dy:rect.top + rect.height/2 - box.top - viewport.clientTop - viewport.clientHeight/2};
+        });
+        assert.equal(hit.text, '每周整理一次笔记');
+        assert.ok(hit.expanded && Math.abs(hit.dx)<2 && Math.abs(hit.dy)<2, JSON.stringify(hit));
         await desktop.page.locator('.mm-toolbar [data-action="outline"]').click();
         assert.equal(await desktop.page.locator('.mm-outline').isVisible(), true);
         assert.deepEqual(desktop.errors, []);
+        await checkOutlineLinks(browser);
         await checkDeepOutline(browser, dir);
         await checkOutlineDrag(browser);
         console.log('Touch outline: native navbar clearance, tab taps, folds, focus, links, IME guard, node edits, image picker, history and Markdown reload passed.');

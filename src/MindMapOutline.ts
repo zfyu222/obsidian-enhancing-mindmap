@@ -722,7 +722,7 @@ export default class MindMapOutline {
     this.updateControls();
   }
 
-  reveal(node = this.map.selectNode) {
+  reveal(node = this.map.selectNode, block: ScrollLogicalPosition = 'nearest') {
     if (!this.active || !this.map.root) return;
     this.render();
     if (node && this.scope && !this.rows.has(node)) {
@@ -730,7 +730,7 @@ export default class MindMapOutline {
       this.render();
     }
     const row = this.rows.get(node || this.selected());
-    row?.element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    row?.element.scrollIntoView({ block, inline: 'nearest' });
   }
 
   destroy() {
