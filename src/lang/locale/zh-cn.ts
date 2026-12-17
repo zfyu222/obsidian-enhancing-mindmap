@@ -219,8 +219,15 @@ export default {
   "Max level of node to markdown head desc":"将小于该层级的节点文字转为markdown标题，最大层级为6，因为HTML标题支持最大为6级",
   "Font size":"文字大小",
   "Font size desc":"思维导图文字默认大小，单位px",
-  "Mind map layout direct":"思维导图布局方向",
-  "Mind map layout direct desc":"思维导图的布局方向，分为向两侧发散、仅右侧、仅左侧三个方向",
+  "Mind map layout direct":"默认导图布局",
+  "Mind map layout direct desc":"思维导图的默认布局方向，可在独立导图右侧面板单独覆盖",
+  "Mind map layout":"导图布局",
+  "Follow default":"跟随默认",
+  "Invalid layout data preserved":"保留无法识别的布局配置",
+  "Centered":"两侧发散（居中）",
+  "Right":"仅右侧（完全向右）",
+  "Left":"仅左侧（完全向左）",
+  "Clockwise":"顺时针分布",
 
   // wait to use
   "Expand node":"展开节点",

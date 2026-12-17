@@ -1,5 +1,6 @@
 import { extractRelations, relationsMarkdown, RelationData } from '../relations/model';
 import { extractSummaries, summaryMarkdown, SummaryData } from '../summary/markdown';
+import { extractPageLayout, layoutMarkdown, LayoutDirection } from '../mindmap/layout-config';
 import { cleanPageName, composePage, composeSinglePage, newPageId, PageMeta, serializePages, splitPages } from './model';
 
 export interface PageState {
@@ -9,8 +10,11 @@ export interface PageState {
   tree: string;
   relations: { entries: RelationData[]; preserved: string; raw: string };
   summaries: { entries: SummaryData[]; preserved: string; raw: string };
+  layout: { direct?: LayoutDirection; preserved: string; raw: string };
+  layoutDirect?: LayoutDirection;
   relationsMarkdown: string;
   summariesMarkdown: string;
+  layoutMarkdown: string;
   data?: any;
 }
 
@@ -18,8 +22,11 @@ export interface PageSnapshot {
   tree: string;
   relationsMarkdown: string;
   summariesMarkdown: string;
+  layoutMarkdown?: string;
   relations: PageState['relations'];
   summaries: PageState['summaries'];
+  layout?: PageState['layout'];
+  layoutDirect?: LayoutDirection;
 }
 
 /**
@@ -38,7 +45,8 @@ export class PageDocument {
     this.marked = split.marked;
     this.error = split.error;
     this.pages = split.pages.map((chunk, index) => {
-      const relations = extractRelations(chunk.body);
+      const layout = extractPageLayout(chunk.body);
+      const relations = extractRelations(layout.main);
       const summaries = extractSummaries(relations.main);
       return {
         // An unnamed page still needs a marker name once the note becomes multi-page.
@@ -47,8 +55,11 @@ export class PageDocument {
         tree: summaries.main,
         relations: { entries: relations.entries, preserved: relations.preserved, raw: relations.raw },
         summaries: { entries: summaries.entries, preserved: summaries.preserved, raw: summaries.raw },
+        layout: { direct: layout.direct, preserved: layout.preserved, raw: layout.raw },
+        layoutDirect: layout.direct,
         relationsMarkdown: relations.preserved || relationsMarkdown(relations.entries),
-        summariesMarkdown: summaries.preserved || summaryMarkdown(summaries.entries)
+        summariesMarkdown: summaries.preserved || summaryMarkdown(summaries.entries),
+        layoutMarkdown: layout.preserved || layoutMarkdown(layout.direct)
       };
     });
     this.activePageId = this.pages.some(page => page.meta.id === keepActiveId) ? keepActiveId : this.pages[0].meta.id;
@@ -74,9 +85,12 @@ export class PageDocument {
     page.tree = snapshot.tree;
     page.relationsMarkdown = snapshot.relationsMarkdown;
     page.summariesMarkdown = snapshot.summariesMarkdown;
+    page.layoutDirect = snapshot.layoutDirect;
+    page.layout = snapshot.layout || { direct: snapshot.layoutDirect, preserved: '', raw: '' };
+    page.layoutMarkdown = snapshot.layoutMarkdown ?? (page.layout.preserved || layoutMarkdown(page.layoutDirect));
     page.relations = snapshot.relations;
     page.summaries = snapshot.summaries;
-    page.content = composePage(page.tree, page.relationsMarkdown, page.summariesMarkdown);
+    page.content = composePage(page.tree, page.relationsMarkdown, page.summariesMarkdown, page.layoutMarkdown);
     page.data = undefined;
   }
 
@@ -86,7 +100,9 @@ export class PageDocument {
       meta, content: tree, tree,
       relations: { entries: [], preserved: '', raw: '' },
       summaries: { entries: [], preserved: '', raw: '' },
-      relationsMarkdown: '', summariesMarkdown: ''
+      layout: { direct: undefined, preserved: '', raw: '' },
+      layoutDirect: undefined,
+      relationsMarkdown: '', summariesMarkdown: '', layoutMarkdown: ''
     };
     this.pages.push(page);
     this.marked = true;
@@ -116,7 +132,7 @@ export class PageDocument {
   compose(grafts: string): string {
     if (this.pages.length === 1 && !this.marked) {
       const page = this.pages[0];
-      return composeSinglePage(page.tree, page.relationsMarkdown, grafts, page.summariesMarkdown);
+      return composeSinglePage(page.tree, page.relationsMarkdown, grafts, page.summariesMarkdown, page.layoutMarkdown);
     }
     return [serializePages(this.pages.map(page => ({ meta: page.meta, content: page.content })), true), grafts.trim()].filter(Boolean).join('\n\n');
   }

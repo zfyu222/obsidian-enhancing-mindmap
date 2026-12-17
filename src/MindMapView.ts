@@ -29,6 +29,7 @@ import PageTabs from './PageTabs';
 import { composePage } from './pages/model';
 import { PageDocument, PageState } from './pages/document';
 import { treeMarkdown } from './pages/serialize';
+import { layoutMarkdown } from './mindmap/layout-config';
 import { Transformer } from './markmapLib/markmap-lib';
 import randomColor from "randomcolor";
 import { t } from './lang/helpers'
@@ -260,8 +261,11 @@ export class MindMapView extends TextFileView implements HoverParent {
       tree: map.getTreeMarkdown(),
       relationsMarkdown: map.relations?.markdown() || '',
       summariesMarkdown: map.summaries?.markdown() || '',
+      layoutMarkdown: map.layoutPreserved || layoutMarkdown(map.pageLayoutDirect),
       relations: { entries: map.relations?.snapshot() || [], preserved: map.relations?.preserved || '', raw: page.relations.raw },
-      summaries: { entries: map.summaries?.data() || [], preserved: map.summaries?.preserved || '', raw: page.summaries.raw }
+      summaries: { entries: map.summaries?.data() || [], preserved: map.summaries?.preserved || '', raw: page.summaries.raw },
+      layout: { direct: map.pageLayoutDirect, preserved: map.layoutPreserved || '', raw: page.layout.raw },
+      layoutDirect: map.pageLayoutDirect
     });
   }
 
@@ -277,7 +281,7 @@ export class MindMapView extends TextFileView implements HoverParent {
       const next = treeMarkdown(root, this.plugin.settings.headLevel);
       if (baselines.get(pageId) === next) return;
       page.tree = next;
-      page.content = composePage(page.tree, page.relationsMarkdown, page.summariesMarkdown);
+      page.content = composePage(page.tree, page.relationsMarkdown, page.summariesMarkdown, page.layoutMarkdown);
       page.data = undefined;
       baselines.set(pageId, next);
     });
@@ -496,6 +500,9 @@ export class MindMapView extends TextFileView implements HoverParent {
     this.contentEl.appendChild(body); body.appendChild(viewport);
     this.plugin.installTextPresetStyles?.(body.ownerDocument);
     this.mindmap = new MindMap(mindData, viewport, this.plugin.settings);
+    this.mindmap.pageLayoutDirect = page.layoutDirect;
+    this.mindmap.layoutPreserved = page.layout.preserved;
+    if (page.layout.preserved) new Notice(t('Invalid layout data preserved'));
     if (highlightState) this.mindmap.highlights?.set(highlightState.keywords, highlightState.wholeWord, highlightState.colors);
     this.toolbar = new MindMapToolbar(this.mindmap, this.contentEl, () => this.setOutlineMode(true));
     this.pageTabs = new PageTabs(this, this.contentEl, body);

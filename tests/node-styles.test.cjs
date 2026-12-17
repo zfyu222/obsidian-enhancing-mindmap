@@ -22,6 +22,7 @@ const parser = require('../src/markmapLib/markmap-lib/dist/browser/index.js');
 const View = load('src/MindMapView.ts', {obsidian:{TextFileView:class{}},'./markmapLib/markmap-lib':parser,'./summary/markdown':markdown}).MindMapView;
 const Plugin = load('src/main.ts', {obsidian:{Plugin:class{}},'./MindMapView':{mindmapViewType:'mindmapView'},
     './mindmap/view-history-options':load('src/mindmap/view-history-options.ts'),
+    './mindmap/layout-config':load('src/mindmap/layout-config.ts'),
     './mindmap/text-presets':load('src/mindmap/text-presets.ts')}).default;
 let serial=0;
 function node(text, parent, preset='重点') {

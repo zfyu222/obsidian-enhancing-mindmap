@@ -5,7 +5,8 @@ const styles=load('src/nodeStyles.ts');
 const summary=load('src/summary/markdown.ts',{'../nodeStyles':styles});
 const relations=load('src/relations/model.ts');
 const pages=load('src/pages/model.ts');
-const documentModule=load('src/pages/document.ts',{'../relations/model':relations,'../summary/markdown':summary,'./model':pages});
+const layoutConfig=load('src/mindmap/layout-config.ts');
+const documentModule=load('src/pages/document.ts',{'../relations/model':relations,'../summary/markdown':summary,'../mindmap/layout-config':layoutConfig,'./model':pages});
 
 const marker=(id,name)=>`<!-- mm:page {"id":"${id}","name":"${name}"} -->`;
 const single='# Root\n- One\n- Two';

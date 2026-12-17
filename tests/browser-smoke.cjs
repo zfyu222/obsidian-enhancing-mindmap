@@ -9,7 +9,7 @@ fs.mkdirSync(screenshotDir, { recursive: true });
 const source = ts.createSourceFile('main.js', fs.readFileSync(`${repo}/main.js`, 'utf8'), ts.ScriptTarget.Latest, true);
 const definitions = new Map();
 function visit(node) {
-    if (ts.isVariableDeclaration(node) && ['START','END','PAGE_PREFIX','PAGE_PATTERN','ID_PATTERN','MAX_NAME','textStyleKeys','textEmphasisMarkers','textPresetSpanPattern','textStyleBoundaryPattern','styleClipboard'].includes(node.name.getText(source))) definitions.set(node.name.getText(source), 'const ' + node.getText(source) + ';');
+    if (ts.isVariableDeclaration(node) && ['START','END','PAGE_PREFIX','PAGE_PATTERN','ID_PATTERN','MAX_NAME','LAYOUT_DIRECTIONS','LAYOUT_PREFIX','textStyleKeys','textEmphasisMarkers','textPresetSpanPattern','textStyleBoundaryPattern','styleClipboard'].includes(node.name.getText(source))) definitions.set(node.name.getText(source), 'const ' + node.getText(source) + ';');
     if ((ts.isClassDeclaration(node) || ts.isFunctionDeclaration(node)) && node.name) definitions.set(node.name.text, node.getText(source));
     ts.forEachChild(node, visit);
 }
@@ -26,6 +26,7 @@ names.push('textStyleKeys', 'textEmphasisMarkers', 'textPresetSpanPattern', 'tex
     'containingTextSpans', 'readTextStyle', 'normalizeTextStyle', 'remainingWrapper', 'styleSelection', 'wrapStyledSelection',
     'enclosingTextEmphasis', 'copyInlineTextStyle', 'pasteInlineTextStyle', 'styleClipboard', 'currentEditorRange', 'copyEditorStyle', 'formatTextPreset', 'textPresetStyles',
     'renderTextPresetFields', 'renderTextPresetSettings');
+names.push('LAYOUT_DIRECTIONS','LAYOUT_PREFIX','parseLayoutDirection','normalizeLayoutDirection','layoutDirectionLabelKey','SetLayoutDirect','SetNodesExpansion');
 const code = names.map(name => { assert.ok(definitions.has(name), name); return definitions.get(name); }).join('\n');
 (async () => {
     const browser = await chromium.launch({ headless: true, ...(process.argv[3] ? { channel: process.argv[3] } : {}) });
@@ -42,7 +43,7 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
           #status{margin:16px}</style><h3>Mind map batch selection — release bundle test harness</h3><div id="viewport"><div id="map"></div></div><div id="status"></div>`);
         await page.addScriptTag({ content: `(() => {
             ${code}
-            const cmd = { AddNode, ChangeNodeText, RemoveNodes, MoveNodes, PasteNode, CollapseNode, ExpandNode };
+            const cmd = { AddNode, ChangeNodeText, RemoveNodes, MoveNodes, PasteNode, CollapseNode, ExpandNode, SetLayoutDirect, SetNodesExpansion };
             const randomColor = () => '#90a4bc';
             const t = text => text;
             const obsidian = { Notice: class { constructor(message) { window.lastNotice = message; } }, MarkdownRenderer: { renderMarkdown: async (text, element) => {
@@ -1543,6 +1544,41 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
         await page.evaluate(()=>window.pageTabsTest.tabs.destroy());
         assert.equal(await page.locator('.mm-pages').count(),0);
         console.log('Page tabs: render, active tab, native switch and right-click add, inline rename and context menu delete passed.');
+        await page.evaluate(()=>{
+            const host=document.body;
+            window.layoutPanel=new MindMapPanel(testMap,host,()=>{});
+            testMap.refresh();
+            layoutPanel.update();
+        });
+        const layoutSelect=page.getByLabel('Mind map layout direct');
+        assert.deepEqual(await layoutSelect.locator('option').allTextContents(),['Follow default (Right)','Centered','Right','Left','Clockwise']);
+        assert.equal(await layoutSelect.inputValue(),'');
+        await layoutSelect.selectOption('mindmap');
+        assert.equal(await page.evaluate(()=>testMap.pageLayoutDirect==='mindmap'&&testMap.effectiveLayoutDirect()==='mindmap'),true);
+        await layoutSelect.selectOption('right');
+        assert.equal(await page.evaluate(()=>testMap.pageLayoutDirect==='right'&&testMap.root.children.every(c=>c.direct==='right'&&c.getBox().x>testMap.root.getBox().x)),true);
+        await layoutSelect.selectOption('left');
+        assert.equal(await page.evaluate(()=>testMap.pageLayoutDirect==='left'&&testMap.root.children.every(c=>c.direct==='left'&&c.getBox().x<testMap.root.getBox().x)),true);
+        await layoutSelect.selectOption('clockwise');
+        assert.equal(await page.evaluate(()=>testMap.pageLayoutDirect==='clockwise'),true);
+        await layoutSelect.selectOption('');
+        assert.equal(await page.evaluate(()=>testMap.pageLayoutDirect===undefined&&testMap.effectiveLayoutDirect()==='right'),true);
+        await layoutSelect.selectOption('right');
+        await page.evaluate(()=>{testMap.undo();layoutPanel.update();});
+        assert.equal(await layoutSelect.inputValue(),'');
+        // Expand/collapse all in panel
+        const expandBtn=page.getByRole('button',{name:'Expand all node',exact:true});
+        const collapseBtn=page.getByRole('button',{name:'Collapse all node',exact:true});
+        if(await collapseBtn.isEnabled()){
+            await collapseBtn.click();
+            assert.equal(await page.evaluate(()=>testMap.root.isExpand&&testMap.root.children.filter(c=>c.children.length).every(c=>!c.isExpand)),true);
+            assert.equal(await expandBtn.isEnabled(),true);
+            await expandBtn.click();
+            assert.equal(await page.evaluate(()=>testMap.root.children.every(c=>c.isExpand)),true);
+        }
+        await page.screenshot({path:path.join(screenshotDir,'layout-panel.png')});
+        await page.evaluate(()=>{testMap.setLayoutDirect(undefined);layoutPanel.destroy();});
+        console.log('Layout panel: default follow, per-map 4-direction switching, undo, and expand/collapse all passed.');
         assert.deepEqual(errors,[]);
         console.log('Summary release UI: single/overlapping ranges, editable child tree, Markdown, layout collision checks, parent folding, forest copy/paste remapping, atomic deletion and undo/redo passed.');
         console.log('Headless Chromium: marquee, parent/child filtering, batch clipboard, Delete, native batch drag/drop, right-button panning, text/image paste, native editor caret/word selection, unified draft undo/redo, unselected/body-focus undo and Ctrl+Z passed.');

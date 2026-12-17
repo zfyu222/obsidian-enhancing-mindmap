@@ -2,6 +2,7 @@ import { convertXmind, MAX_XMIND_BYTES, XmindImport } from './mindmap/import/xmi
 import { normalizePresets, normalizeNodeStyle } from './nodeStyles';
 import { normalizeTextPresets, textPresetStyles, TextPreset } from './mindmap/text-presets';
 import { normalizeViewHistoryOptions } from './mindmap/view-history-options';
+import { normalizeLayoutDirection } from './mindmap/layout-config';
 import { isSearchResultState, linkSubpath } from './search/navigation';
 import {
   Plugin,
@@ -771,6 +772,24 @@ export default class MindMapPlugin extends Plugin {
       }
     });
 
+    this.addCommand({
+      id: 'expand-all-nodes',
+      name: `${t('Expand all node')}`,
+      callback: () => {
+        const mindmap = this.app.workspace.getActiveViewOfType(MindMapView)?.mindmap;
+        if (mindmap?.root) mindmap.expandAllNodes();
+      }
+    });
+
+    this.addCommand({
+      id: 'collapse-all-nodes',
+      name: `${t('Collapse all node')}`,
+      callback: () => {
+        const mindmap = this.app.workspace.getActiveViewOfType(MindMapView)?.mindmap;
+        if (mindmap?.root) mindmap.collapseAllNodes();
+      }
+    });
+
     // Alt + Shift + Up
     this.addCommand({
       id: 'Move the current node above',
@@ -1311,6 +1330,7 @@ export default class MindMapPlugin extends Plugin {
       textStylePresets: []
     }, await this.loadData());
     this.settings.defaultNodeStyle = normalizeNodeStyle(this.settings.defaultNodeStyle) || {};
+    this.settings.layoutDirect = normalizeLayoutDirection(this.settings.layoutDirect);
     Object.assign(this.settings, normalizeViewHistoryOptions(this.settings));
     this.settings.nodeStylePresets = normalizePresets(this.settings.nodeStylePresets);
     this.settings.textStylePresets = normalizeTextPresets(this.settings.textStylePresets);

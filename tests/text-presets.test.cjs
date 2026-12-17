@@ -105,7 +105,8 @@ test('text preset writes are serialized and retryable across panels', async () =
         head:{appendChild(style) {sheet = style;}}
     };
     const Plugin = load('src/main.ts', {obsidian:{Plugin:class{}}, './nodeStyles':styles,
-        './mindmap/text-presets':textPresets, './mindmap/view-history-options':load('src/mindmap/view-history-options.ts')}, {document}).default;
+        './mindmap/text-presets':textPresets, './mindmap/view-history-options':load('src/mindmap/view-history-options.ts'),
+        './mindmap/layout-config':load('src/mindmap/layout-config.ts')}, {document}).default;
     const plugin = new Plugin();
     const nodeStylePresets = [{name:'Node', shape:'pill'}];
     plugin.loadData = async () => ({nodeStylePresets});

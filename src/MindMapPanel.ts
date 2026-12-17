@@ -6,6 +6,7 @@ import { formatTextPreset, pasteInlineTextStyle, readTextStyle } from './mindmap
 import { styleClipboard } from './mindmap/style-clipboard';
 import { t } from './lang/helpers';
 import KeywordHighlighter from './mindmap/keyword-highlights';
+import { LAYOUT_DIRECTIONS, LayoutDirection, layoutDirectionLabelKey, normalizeLayoutDirection } from './mindmap/layout-config';
 
 type TextSelection = {node: any; text: string; start: number; end: number};
 type PresetSource =
@@ -46,6 +47,10 @@ export default class MindMapPanel {
     private savingPreset = false;
     private doc: Document;
     private updateKeywords?: () => void;
+    private layoutSelect!: HTMLSelectElement;
+    private layoutStatus!: HTMLElement;
+    private expandAllButton!: HTMLButtonElement;
+    private collapseAllButton!: HTMLButtonElement;
     constructor(private map: MindMap, host: HTMLElement, manage: () => void, private mobile = false) {
         this.doc = host.ownerDocument;
         this.element = document.createElement('aside'); this.element.className = 'mm-side-panel';
@@ -60,6 +65,7 @@ export default class MindMapPanel {
             this.element.insertBefore(close, title);
             map.appEl.addEventListener('click', this.canvasClick);
         }
+        this.layoutControls();
         if (!map.highlights) map.highlights = new KeywordHighlighter(map);
         this.keywordControls();
         const section = document.createElement('section'); this.element.appendChild(section);
@@ -182,6 +188,41 @@ export default class MindMapPanel {
             this.map.pasteNodeStyle(this.map.getSelectedNodes());
             this.map.focusAfterHistory();
         }
+    }
+    private layoutControls() {
+        const section = this.doc.createElement('section'); section.className = 'mm-panel-layout';
+        const heading = this.doc.createElement('h4'); heading.textContent = t('Mind map layout'); section.appendChild(heading);
+        this.layoutSelect = this.doc.createElement('select');
+        this.layoutSelect.setAttribute('aria-label', t('Mind map layout direct'));
+        this.layoutSelect.addEventListener('change', () => {
+            if (this.pending || this.map.isComposing) return;
+            this.cancelFontSize();
+            const value = this.layoutSelect.value as LayoutDirection | '';
+            this.map.setLayoutDirect(value || undefined);
+            this.map.focusAfterHistory();
+            this.update();
+        });
+        section.appendChild(this.layoutSelect);
+        this.layoutStatus = this.doc.createElement('p'); this.layoutStatus.className = 'mm-panel-status'; this.layoutStatus.hidden = true;
+        section.appendChild(this.layoutStatus);
+        const actions = this.doc.createElement('div'); actions.className = 'mm-panel-layout-actions';
+        this.expandAllButton = this.makeLayoutAction('Expand all node', () => {
+            if (this.pending || this.map.isComposing) return;
+            this.cancelFontSize(); this.map.expandAllNodes(); this.map.focusAfterHistory(); this.update();
+        });
+        this.collapseAllButton = this.makeLayoutAction('Collapse all node', () => {
+            if (this.pending || this.map.isComposing) return;
+            this.cancelFontSize(); this.map.collapseAllNodes(); this.map.focusAfterHistory(); this.update();
+        });
+        actions.append(this.expandAllButton, this.collapseAllButton);
+        section.appendChild(actions);
+        this.element.appendChild(section);
+    }
+    private makeLayoutAction(label: 'Expand all node' | 'Collapse all node', run: () => void) {
+        const button = this.doc.createElement('button'); button.type = 'button'; button.textContent = t(label);
+        button.addEventListener('mousedown', event => event.preventDefault());
+        button.addEventListener('click', run);
+        return button;
     }
     private keywordControls() {
         const highlights = this.map.highlights!;
@@ -382,7 +423,23 @@ export default class MindMapPanel {
     }
     update = () => {
         if (this.pending) return;
-        const nodes = this.map.root ? this.map.getSelectedNodes() : [];
+        const ready = !!this.map.root;
+        const composing = !!this.map.isComposing;
+        const defaultDirect = normalizeLayoutDirection(this.map.setting?.layoutDirect);
+        const preservedLayout = !!this.map.layoutPreserved;
+        this.layoutSelect.textContent = '';
+        const layoutOption = (value: string, text: string) => {
+            const el = this.doc.createElement('option'); el.value = value; el.textContent = text; this.layoutSelect.appendChild(el);
+        };
+        layoutOption('', `${t('Follow default')} (${t(layoutDirectionLabelKey(defaultDirect))})`);
+        for (const direct of LAYOUT_DIRECTIONS) layoutOption(direct, t(layoutDirectionLabelKey(direct)));
+        this.layoutSelect.value = this.map.pageLayoutDirect || '';
+        this.layoutSelect.disabled = !ready || composing || preservedLayout;
+        this.layoutStatus.hidden = !preservedLayout;
+        this.layoutStatus.textContent = preservedLayout ? t('Invalid layout data preserved') : '';
+        this.expandAllButton.disabled = !ready || composing || !this.map.canExpandAllNodes();
+        this.collapseAllButton.disabled = !ready || composing || !this.map.canCollapseAllNodes();
+        const nodes = ready ? this.map.getSelectedNodes() : [];
         if (this.mobile && !nodes.length) this.hide();
         const presets = this.map.setting.nodeStylePresets || [];
         if (this.textSelection && (!this.textSelection.node.data.isEdit || this.map.getNodeById(this.textSelection.node.getId()) !== this.textSelection.node)) this.textSelection = undefined;

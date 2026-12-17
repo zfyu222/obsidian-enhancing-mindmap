@@ -1,6 +1,7 @@
 import INode from './INode'
 import MindMap  from './mindmap';
 import { selectionRoots, containsNode } from './selection';
+import { LayoutDirection } from './layout-config';
 
 export abstract class Command {
     name:string;
@@ -434,5 +435,93 @@ export class MoveNodes extends Command {
         if (!this.expanded) this.destination.collapse();
         this.mind.setSelectedNodes(this.entries.map(entry => entry.node));
         this.refresh();
+    }
+}
+
+export class SetLayoutDirect extends Command {
+    mind: MindMap;
+    before?: LayoutDirection;
+    after?: LayoutDirection;
+    constructor(mind: MindMap, before?: LayoutDirection, after?: LayoutDirection) {
+        super('setLayoutDirect');
+        this.mind = mind;
+        this.before = before;
+        this.after = after;
+    }
+    execute(): boolean {
+        if (this.before === this.after) return false;
+        this.mind.pageLayoutDirect = this.after;
+        this.mind.traverseAll?.((n: INode) => { n.boundingRect = null; });
+        this.refresh(this.mind);
+        return true;
+    }
+    undo() {
+        this.mind.pageLayoutDirect = this.before;
+        this.mind.traverseAll?.((n: INode) => { n.boundingRect = null; });
+        this.refresh(this.mind);
+    }
+}
+
+export class SetNodesExpansion extends Command {
+    mind: MindMap;
+    viewOnly = true;
+    nodes: INode[];
+    expand: boolean;
+    previousSelected: INode[];
+    previousSelect?: INode;
+    constructor(mind: MindMap, nodes: INode[], expand: boolean) {
+        super(expand ? 'expandAllNodes' : 'collapseAllNodes');
+        this.mind = mind;
+        this.nodes = nodes;
+        this.expand = expand;
+        this.previousSelected = mind.getSelectedNodes().slice();
+        this.previousSelect = mind.selectNode;
+    }
+    execute(): boolean {
+        if (!this.nodes.length) return false;
+        if (this.expand) {
+            this.nodes.forEach(node => {
+                node.clearCacheData();
+                node.expand();
+            });
+        } else {
+            for (let i = this.nodes.length - 1; i >= 0; i--) {
+                const node = this.nodes[i];
+                node.clearCacheData();
+                node.collapse();
+            }
+            if (this.mind.root && !this.mind.root.isExpand) this.mind.root.expand();
+            const current = this.mind.selectNode;
+            if (current && !current.isShow()) {
+                let target: INode = current;
+                while (target && !target.isShow() && target.parent) target = target.parent;
+                if (!target || !target.isShow()) target = this.mind.root;
+                if (target) this.mind.setSelectedNodes([target], target, false);
+            }
+        }
+        this.refresh(this.mind);
+        return true;
+    }
+    undo() {
+        if (this.expand) {
+            for (let i = this.nodes.length - 1; i >= 0; i--) {
+                const node = this.nodes[i];
+                node.clearCacheData();
+                node.collapse();
+            }
+        } else {
+            this.nodes.forEach(node => {
+                node.clearCacheData();
+                node.expand();
+            });
+        }
+        this.refresh(this.mind);
+        const restored = this.previousSelected.filter(node => this.mind.getNodeById(node.getId()) === node && node.isShow());
+        if (restored.length) {
+            const primary = this.previousSelect && restored.includes(this.previousSelect) ? this.previousSelect : restored[0];
+            this.mind.setSelectedNodes(restored, primary, false);
+        } else if (this.mind.root) {
+            this.mind.setSelectedNodes([this.mind.root], this.mind.root, false);
+        }
     }
 }

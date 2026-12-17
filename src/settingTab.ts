@@ -1,5 +1,6 @@
 import { renderStylePresetSettings, renderDefaultNodeStyleSettings, renderTextPresetSettings } from './StylePresetSettings';
 import { renderViewHistorySettings } from './ViewHistorySettings';
+import { LAYOUT_DIRECTIONS, layoutDirectionLabelKey, normalizeLayoutDirection } from './mindmap/layout-config';
 import {
     App,
     PluginSettingTab,
@@ -126,23 +127,23 @@ export class MindMapSettingsTab extends PluginSettingTab {
         new Setting(containerEl)
             .setName(`${t('Mind map layout direct')}`)
             .setDesc(`${t('Mind map layout direct desc')}`)
-            .addDropdown(dropDown =>
+            .addDropdown(dropDown => {
+                for (const direct of LAYOUT_DIRECTIONS) dropDown.addOption(direct, t(layoutDirectionLabelKey(direct)));
                 dropDown
-                    .addOption('mind map', t('Centered'))
-                    .addOption('right', t('Right'))
-                    .addOption('left', t('Left'))
-                    .addOption('clockwise', t('Clockwise'))
-                    .setValue(this.plugin.settings.layoutDirect.toString() || 'mind map')
+                    .setValue(normalizeLayoutDirection(this.plugin.settings.layoutDirect))
                     .onChange((value: string) => {
-                        this.plugin.settings.layoutDirect = value;
+                        this.plugin.settings.layoutDirect = normalizeLayoutDirection(value);
                         this.plugin.saveData(this.plugin.settings);
                         const mindmapLeaves = this.app.workspace.getLeavesOfType(mindmapViewType);
                         mindmapLeaves.forEach((leaf) => {
                             var v = leaf.view as MindMapView;
+                            if (!v?.mindmap) return;
                             v.mindmap.setting.layoutDirect = this.plugin.settings.layoutDirect;
                             v.mindmap.refresh();
+                            v.panel?.update();
                         });
-                    }));
+                    });
+            });
 
         new Setting(containerEl)
             .setName(`${t('Stroke Array')}`)

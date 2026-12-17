@@ -1,5 +1,7 @@
 import { NodeStylePreset, LocalNodeStyle, styleMarker, applyNodeStyle, findPreset, normalizeNodeStyle } from '../nodeStyles';
 import StyleNodes, { ChangeNodeStyle } from './StyleNodes';
+import { SetLayoutDirect, SetNodesExpansion } from './Cmds';
+import { LayoutDirection, normalizeLayoutDirection } from './layout-config';
 import INode, { INodeData } from './INode'
 import SummaryManager from '../summary/manager'
 import RelationManager from '../relations/manager'
@@ -107,6 +109,8 @@ export default class MindMap {
     viewHistory?: ViewHistory;
     summaryTransaction = false;
     textFormatMenu?: TextFormatMenu;
+    pageLayoutDirect?: LayoutDirection;
+    layoutPreserved = '';
 
     constructor(data: INodeData, containerEL: HTMLElement, setting?: Setting) {
         this.setting = Object.assign({
@@ -2366,6 +2370,55 @@ export default class MindMap {
         this.exec.history.execute(new StyleNodes(this, nodes, style.preset, style.local));
         this.emit('toolbarChange');
     }
+    effectiveLayoutDirect(): LayoutDirection {
+        return normalizeLayoutDirection(this.pageLayoutDirect || this.setting?.layoutDirect || 'mindmap');
+    }
+    setLayoutDirect(direct?: LayoutDirection) {
+        if (this.isComposing || this.layoutPreserved) return;
+        const next = direct ? normalizeLayoutDirection(direct) : undefined;
+        if (this.pageLayoutDirect === next) return;
+        this.finishEditingForHistory();
+        this.exec.history.execute(new SetLayoutDirect(this, this.pageLayoutDirect, next));
+        this.emit('toolbarChange');
+    }
+    private hasExpandableChildren(node: INode): boolean {
+        return node.children.length > 0 || !!this.grafts?.roots?.some(root => root.target === node);
+    }
+    private expandableNodes(expand: boolean): INode[] {
+        if (!this.root) return [];
+        const nodes: INode[] = [];
+        this.traverseAll((node: INode) => {
+            if (!this.hasExpandableChildren(node)) return;
+            if (expand) {
+                if (!node.isExpand) nodes.push(node);
+            } else if (node !== this.root && !node.data.isRoot && !node.data.summaryRoot && node.isExpand) {
+                nodes.push(node);
+            }
+        });
+        return nodes;
+    }
+    canExpandAllNodes(): boolean {
+        return this.expandableNodes(true).length > 0;
+    }
+    canCollapseAllNodes(): boolean {
+        return this.expandableNodes(false).length > 0;
+    }
+    expandAllNodes() {
+        if (this.isComposing || !this.root) return;
+        this.finishEditingForHistory();
+        const nodes = this.expandableNodes(true);
+        if (!nodes.length) return;
+        this.exec.history.execute(new SetNodesExpansion(this, nodes, true));
+        this.emit('toolbarChange');
+    }
+    collapseAllNodes() {
+        if (this.isComposing || !this.root) return;
+        this.finishEditingForHistory();
+        const nodes = this.expandableNodes(false);
+        if (!nodes.length) return;
+        this.exec.history.execute(new SetNodesExpansion(this, nodes, false));
+        this.emit('toolbarChange');
+    }
     refreshNodeStyles() {
         if (!this.root) return;
         this.traverseAll((node: INode) => applyNodeStyle(node, this.setting.nodeStylePresets || [], this.setting.defaultNodeStyle));
@@ -2448,15 +2501,16 @@ export default class MindMap {
 
     //layout
     layout() {
+        const direct = this.effectiveLayoutDirect();
         if (!this.mmLayout) {
-            this.mmLayout = new Layout(this.root, this.setting.layoutDirect||'mind map', this.colors);
+            this.mmLayout = new Layout(this.root, direct, this.colors);
             // Select and center on the mindmap's root when opening it
             this.root.select();
             this.centerOnNode(this.root);
             return;
         }
 
-        this.mmLayout.layout(this.root, this.setting.layoutDirect || this.mmLayout.direct || 'mind map');
+        this.mmLayout.layout(this.root, direct);
 
     }
 

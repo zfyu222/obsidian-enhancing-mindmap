@@ -2,6 +2,7 @@ import Node from './INode'
 import MindMap from './mindmap';
 import randomColor  from 'randomcolor';
 import { branchDashArray } from '../nodeStyles';
+import { normalizeLayoutDirection } from './layout-config';
 
 export default class Layout {
     layoutName='mindmap';
@@ -21,7 +22,7 @@ export default class Layout {
     constructor(node:Node,direct?:string,colors?:string[]){
        this.root = node||null;
        this.mind = node?.mindmap||null;
-       this.direct = direct||'mindmap';
+       this.direct = normalizeLayoutDirection(direct);
        this.colors=colors||[];
       
        if (!this.svgDom) this.svgDom = this.mind.edgeGroup.group();
@@ -121,8 +122,13 @@ export default class Layout {
     }
 
     layout(node?:Node,direct?:string){
+        const prevDirect = this.direct;
         if(node) this.root = node;
-        if(direct) this.direct = direct;
+        if(direct) this.direct = normalizeLayoutDirection(direct);
+        if (prevDirect && prevDirect !== this.direct) {
+            this.mind?.traverseAll?.((n: Node) => { n.boundingRect = null; });
+            this.mind?.summaries?.items?.forEach((item: any) => { item.side = ''; });
+        }
         this.setDirect();
 
         if(this.direct == 'right'){

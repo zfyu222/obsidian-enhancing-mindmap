@@ -139,6 +139,7 @@ test('plugin persists history preferences, applies to all open maps, and skips n
     const Plugin = load('src/main.ts', {
         obsidian:{Plugin:class{}},
         './mindmap/view-history-options':options,
+        './mindmap/layout-config':load('src/mindmap/layout-config.ts'),
         './mindmap/text-presets':textPresets,
         './nodeStyles':{normalizeNodeStyle:value=>value,normalizePresets:value=>value}
     }).default;
