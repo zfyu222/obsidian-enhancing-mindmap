@@ -26,6 +26,8 @@ import MindMap from "./mindmap/mindmap";
 import INode, { INodeData } from './mindmap/INode'
 import MindMapToolbar from './MindMapToolbar';
 import MindMapOutline from './MindMapOutline';
+import MindMapSearchBar from './mindmap/search-bar';
+import ShortcutsModal from './mindmap/shortcuts-modal';
 import PageTabs from './PageTabs';
 import { composePage } from './pages/model';
 import { PageDocument, PageState } from './pages/document';
@@ -121,6 +123,19 @@ export class MindMapView extends TextFileView implements HoverParent {
 
   showImageExportMenu(event: MouseEvent) {
     const menu = new Menu(this.app);
+    const hasBranchSelection = !!this.mindmap?.getSelectedRoots().some(n => !n.data.isRoot);
+    menu.addItem(item => item
+      .setTitle(t('Copy image to clipboard'))
+      .onClick(() => { void this.copyImageToClipboard(2, false); }));
+    if (hasBranchSelection) {
+      menu.addItem(item => item
+        .setTitle(t('Copy selected branch as image'))
+        .onClick(() => { void this.copyImageToClipboard(2, true); }));
+      menu.addItem(item => item
+        .setTitle(`${t('Export selected branch to PNG')} (2×)`)
+        .onClick(() => { void this.exportImage('png', 2, true); }));
+    }
+    menu.addSeparator();
     (['png', 'jpeg'] as const).forEach(format => {
       [1, 2, 4].forEach(scale => menu.addItem(item => item
         .setTitle(`${t(format === 'png' ? 'Export to PNG' : 'Export to JPEG')} (${scale}×)`)
@@ -133,7 +148,42 @@ export class MindMapView extends TextFileView implements HoverParent {
   exportToPng(scale: number) { return this.exportImage('png', scale); }
   exportToJpeg(scale: number) { return this.exportImage('jpeg', scale); }
 
-  async exportImage(format: 'png' | 'jpeg' | 'html', scale: number) {
+  async copyImageToClipboard(scale = 2, selectionOnly = false) {
+    const map = this.mindmap;
+    if (!map?.root || this.exportingImage) return;
+    if (typeof navigator === 'undefined' || !navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+      new Notice(t('Clipboard image copy is not supported in this environment'));
+      return;
+    }
+    this.exportingImage = true;
+    let snapshot: ReturnType<typeof imageSnapshot> | undefined;
+    try {
+      map.finishEditingForHistory();
+      const selectedNodes = selectionOnly ? map.getSelectedNodes() : undefined;
+      snapshot = imageSnapshot(map, selectedNodes?.length ? { nodes: selectedNodes } : undefined);
+      if (snapshot.width * scale > 32767 || snapshot.height * scale > 32767 ||
+          snapshot.width * snapshot.height * scale * scale > 64000000) {
+        throw new Error(t('Image too large; use a lower resolution or fold branches'));
+      }
+      await snapshot.ready();
+      const options = { scale, quality: 1, bgcolor: snapshot.background,
+        filter: (node: Node) => node.nodeType !== 1 || node.ownerDocument!.defaultView!.getComputedStyle(node as Element).display !== 'none' };
+      const dataUrl = await domtoimage.toPng(snapshot.element, options);
+      snapshot.remove();
+      snapshot = undefined;
+      const blob = this.dataURLtoBlob(dataUrl);
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      new Notice(t('Image copied to clipboard'));
+    } catch (error) {
+      console.error('Mind map clipboard copy failed', error);
+      new Notice(`${t('Image export failed')}: ${error instanceof Error ? error.message : error}`);
+    } finally {
+      snapshot?.remove();
+      this.exportingImage = false;
+    }
+  }
+
+  async exportImage(format: 'png' | 'jpeg' | 'html', scale: number, selectionOnly = false) {
     const map = this.mindmap;
     if (!map?.root || this.exportingImage) return;
     this.exportingImage = true;
@@ -143,7 +193,8 @@ export class MindMapView extends TextFileView implements HoverParent {
       const sourcePath = this.file?.path || map.path;
       const pageName = this.pages.length > 1 ? this.pageDocument.active().meta.name : '';
       const filename = imageFilename(sourcePath, pageName, format);
-      snapshot = imageSnapshot(map);
+      const selectedNodes = selectionOnly ? map.getSelectedNodes() : undefined;
+      snapshot = imageSnapshot(map, selectedNodes?.length ? { nodes: selectedNodes } : undefined);
       // Bound canvas memory; a failed export must leave the original graph usable.
       if (format !== 'html' && (snapshot.width * scale > 32767 || snapshot.height * scale > 32767 ||
           snapshot.width * snapshot.height * scale * scale > 64000000)) {
@@ -577,6 +628,8 @@ export class MindMapView extends TextFileView implements HoverParent {
       const settings = (this.app as any).setting;
       settings.open(); settings.openTabById(this.plugin.manifest.id);
     }, Platform.isMobile);
+    this.mindmap.searchBar = new MindMapSearchBar(this.mindmap, body);
+    this.mindmap.shortcutsModal = new ShortcutsModal(body, () => this.mindmap?.focusAfterHistory());
     if (this.outlineMode) {
       this.createOutline();
       this.outline.setActive(true);

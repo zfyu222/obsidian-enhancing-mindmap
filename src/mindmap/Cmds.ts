@@ -576,3 +576,190 @@ export class SetNodesExpansion extends Command {
         }
     }
 }
+
+export class SetLevelExpansion extends Command {
+    mind: MindMap;
+    viewOnly = true;
+    changes: Array<{ node: INode; before: boolean; after: boolean }>;
+    previousSelected: INode[];
+    previousSelect?: INode;
+    constructor(mind: MindMap, changes: Array<{ node: INode; before: boolean; after: boolean }>) {
+        super('setLevelExpansion');
+        this.mind = mind;
+        this.changes = changes;
+        this.previousSelected = mind.getSelectedNodes().slice();
+        this.previousSelect = mind.selectNode;
+    }
+    private applyState(useAfter: boolean) {
+        for (const item of this.changes) {
+            const expand = useAfter ? item.after : item.before;
+            if (expand) {
+                item.node.clearCacheData();
+                item.node.expand();
+            }
+        }
+        for (let i = this.changes.length - 1; i >= 0; i--) {
+            const item = this.changes[i];
+            const expand = useAfter ? item.after : item.before;
+            if (!expand) {
+                item.node.clearCacheData();
+                item.node.collapse();
+            }
+        }
+        if (this.mind.root && !this.mind.root.isExpand) this.mind.root.expand();
+        this.refresh(this.mind);
+    }
+    execute(): boolean {
+        if (!this.changes.length) return false;
+        this.applyState(true);
+        const current = this.mind.selectNode;
+        if (current && !current.isShow()) {
+            let target: INode = current;
+            while (target && !target.isShow() && target.parent) target = target.parent;
+            if (!target || !target.isShow()) target = this.mind.root;
+            if (target) this.mind.setSelectedNodes([target], target, false);
+        }
+        return true;
+    }
+    undo() {
+        this.applyState(false);
+        const restored = this.previousSelected.filter(node => this.mind.getNodeById(node.getId()) === node && node.isShow());
+        if (restored.length) {
+            const primary = this.previousSelect && restored.includes(this.previousSelect) ? this.previousSelect : restored[0];
+            this.mind.setSelectedNodes(restored, primary, false);
+        } else if (this.mind.root) {
+            this.mind.setSelectedNodes([this.mind.root], this.mind.root, false);
+        }
+    }
+}
+
+export class InsertParentNode extends Command {
+    mind: MindMap;
+    parent: INode;
+    wrapper: INode;
+    targets: INode[];
+    indices: number[];
+    insertIndex: number;
+    edit = true;
+    private editTimer?: ReturnType<typeof setTimeout>;
+    constructor(wrapper: INode, parent: INode, targets: INode[], mind: MindMap) {
+        super('insertParentNode');
+        this.wrapper = wrapper;
+        this.parent = parent;
+        this.targets = targets.slice();
+        this.indices = targets.map(node => parent.children.indexOf(node));
+        this.insertIndex = Math.min(...this.indices);
+        this.mind = mind;
+    }
+    execute(): boolean {
+        if (!this.targets.length || this.indices.some(i => i < 0)) return false;
+        this.parent.clearCacheData();
+        if (!this.parent.isExpand) this.parent.expand();
+        this.wrapper.parent = this.parent;
+        this.wrapper.children = [];
+        this.wrapper.direct = this.targets[0].direct;
+        this.wrapper.isExpand = true;
+        if (this.wrapper.containEl && !this.wrapper.containEl.parentNode) {
+            this.mind.contentEL.appendChild(this.wrapper.containEl);
+        }
+        for (const target of this.targets) {
+            const idx = this.parent.children.indexOf(target);
+            if (idx >= 0) this.parent.children.splice(idx, 1);
+            this.wrapper.addChild(target);
+        }
+        const safeIdx = Math.max(0, Math.min(this.insertIndex, this.parent.children.length));
+        this.parent.children.splice(safeIdx, 0, this.wrapper);
+        this.mind.setSelectedNodes([this.wrapper], this.wrapper, false);
+        this.mind.grafts?.reconcile?.();
+        this.refresh(this.mind);
+        if (this.edit) {
+            clearTimeout(this.editTimer);
+            this.editTimer = setTimeout(() => {
+                this.editTimer = undefined;
+                if (this.mind.getNodeById(this.wrapper.getId()) === this.wrapper) this.wrapper.edit();
+            }, 60);
+        }
+        return true;
+    }
+    undo() {
+        clearTimeout(this.editTimer);
+        this.editTimer = undefined;
+        if (this.wrapper.data.isEdit) this.wrapper.cancelEdit();
+        this.parent.clearCacheData();
+        const wrapIdx = this.parent.children.indexOf(this.wrapper);
+        if (wrapIdx >= 0) this.parent.children.splice(wrapIdx, 1);
+        this.wrapper.children = [];
+        this.wrapper.parent = null;
+        this.wrapper.containEl?.remove();
+        // Re-insert targets in ascending original index order
+        const pairs = this.targets.map((node, i) => ({ node, idx: this.indices[i] })).sort((a, b) => a.idx - b.idx);
+        for (const { node, idx } of pairs) {
+            node.parent = this.parent;
+            const pos = Math.max(0, Math.min(idx, this.parent.children.length));
+            this.parent.children.splice(pos, 0, node);
+        }
+        this.mind.setSelectedNodes(this.targets, this.targets[0], false);
+        this.mind.grafts?.reconcile?.();
+        this.refresh(this.mind);
+    }
+}
+
+export class ReorderSiblingNode extends Command {
+    mind: MindMap;
+    node: INode;
+    parent: INode;
+    fromIndex: number;
+    toIndex: number;
+    constructor(node: INode, delta: number, mind: MindMap) {
+        super('reorderSiblingNode');
+        this.node = node;
+        this.parent = node.parent;
+        this.mind = mind;
+        this.fromIndex = this.parent ? this.parent.children.indexOf(node) : -1;
+        this.toIndex = this.fromIndex + delta;
+    }
+    private move(from: number, to: number) {
+        this.parent.clearCacheData();
+        const [item] = this.parent.children.splice(from, 1);
+        this.parent.children.splice(to, 0, item);
+        this.mind.setSelectedNodes([this.node], this.node, false);
+        this.mind.grafts?.reconcile?.();
+        this.refresh(this.mind);
+    }
+    execute(): boolean {
+        if (!this.parent || this.fromIndex < 0 || this.toIndex < 0 || this.toIndex >= this.parent.children.length || this.fromIndex === this.toIndex) {
+            return false;
+        }
+        this.move(this.fromIndex, this.toIndex);
+        return true;
+    }
+    undo() {
+        if (!this.parent) return;
+        this.move(this.toIndex, this.fromIndex);
+    }
+}
+
+export class BatchChangeNodeText extends Command {
+    mind: MindMap;
+    changes: Array<{ node: INode; oldText: string; newText: string }>;
+    constructor(changes: Array<{ node: INode; oldText: string; newText: string }>, mind: MindMap) {
+        super('batchChangeNodeText');
+        this.changes = changes.slice();
+        this.mind = mind;
+    }
+    private apply(useNew: boolean) {
+        for (const item of this.changes) {
+            item.node.setText(useNew ? item.newText : item.oldText);
+        }
+        this.mind.grafts?.reconcile?.();
+        this.refresh(this.mind);
+    }
+    execute(): boolean {
+        if (!this.changes.length) return false;
+        this.apply(true);
+        return true;
+    }
+    undo() {
+        this.apply(false);
+    }
+}

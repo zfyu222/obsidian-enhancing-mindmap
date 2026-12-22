@@ -37,6 +37,12 @@ export default class MindMapToolbar {
     this.buttons.reset.disabled = !ready;
     this.buttons.reset.textContent = `${Math.round(map.mindScale)}%`;
     this.buttons.center.disabled = !ready;
+    if (this.buttons.fit) this.buttons.fit.disabled = !ready;
+    if (this.buttons.search) this.buttons.search.disabled = !ready;
+    if (this.buttons.panel) {
+      const open = !!map.view?.panel && !map.view.panel.element.hidden;
+      this.buttons.panel.setAttribute('aria-pressed', String(open));
+    }
   };
 
   constructor(private map: MindMap, host: HTMLElement, showOutline?: () => void) {
@@ -68,7 +74,10 @@ export default class MindMapToolbar {
       zoomIn: '<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6M7 10h6m-3-3v6"/>',
       exportImage: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1"/><path d="m3 17 6-6 4 4 3-3 5 5"/>',
       panel: '<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M15 4v16"/>',
-      center: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><circle cx="12" cy="12" r="3"/>'
+      center: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><circle cx="12" cy="12" r="3"/>',
+      fit: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M9 9l-5-5m11 5 5-5m-5 11 5 5M9 15l-5 5"/>',
+      search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+      shortcuts: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.8 2.1c-.8.5-1.3 1-1.3 1.9M12 17h.01"/>'
     };
     const button = (id: string, label: string, title: string, action: (event: MouseEvent) => void) => {
       const el = document.createElement('button');
@@ -86,7 +95,7 @@ export default class MindMapToolbar {
         if (!map.root || map.isComposing) return;
         action(event);
         this.update();
-        if (id !== 'outline' && id !== 'viewBack' && id !== 'viewForward' && id !== 'exportImage' && !map.editNode?.data.isEdit) map.focusAfterHistory();
+        if (id !== 'outline' && id !== 'viewBack' && id !== 'viewForward' && id !== 'exportImage' && id !== 'search' && id !== 'shortcuts' && !map.editNode?.data.isEdit) map.focusAfterHistory();
       });
       this.buttons[id] = el;
       this.element.appendChild(el);
@@ -122,11 +131,15 @@ export default class MindMapToolbar {
     button('reset', '100%', t('Reset zoom'), () => map.scale(100));
     button('zoomIn', '+', t('Zoom in'), () => map.scale(map.mindScale + 10));
     button('center', t('Center map'), t('Center map'), () => map.center());
+    button('fit', t('Fit map to viewport'), `${t('Fit map to viewport')} (Shift+1)`, () => map.fitToViewport());
+    button('search', t('Find in map'), `${t('Find in map')} (Ctrl/Cmd+F)`, () => map.searchBar?.open(false));
     button('exportImage', t('Export map'), t('Export map'), event => map.view?.showImageExportMenu(event));
+    button('shortcuts', t('Keyboard shortcuts'), `${t('Keyboard shortcuts')} (?)`, () => map.shortcutsModal?.toggle());
     button('panel', t('Mind map panel'), t('Toggle mind map panel'), () => map.view?.panel?.toggle());
     map.viewHistory = new ViewHistory(map);
     map.on('toolbarChange', this.update);
     map.on('mindMapChange', this.update);
+    map.on('panelVisibilityChange', this.update);
     map.appEl.addEventListener('input', this.update);
     this.update();
   }
@@ -136,6 +149,7 @@ export default class MindMapToolbar {
     this.map.viewHistory = undefined;
     this.map.off('toolbarChange', this.update);
     this.map.off('mindMapChange', this.update);
+    this.map.off('panelVisibilityChange', this.update);
     this.map.appEl.removeEventListener('input', this.update);
     this.element.remove();
   }

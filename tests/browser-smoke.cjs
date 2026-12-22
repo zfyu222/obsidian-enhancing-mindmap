@@ -633,6 +633,7 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
             const body=document.createElement('div');body.className='mm-view-body';body.style.height='440px';
             host.appendChild(body);body.appendChild(testMap.containerEL);
             window.stylePanel=new MindMapPanel(testMap,body,()=>{window.manageClicked=true});
+            stylePanel.toggle();
             testMap.view.panel=stylePanel;
             testMap.setSelectedNodes([testMap.root,testMap.summaries.items[0].root]);
             window.beforeStyleUndos=testMap.exec.history.undos.length;
@@ -1467,6 +1468,7 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
             await new Promise(resolve=>setTimeout(resolve,40));
             document.querySelector('.view-content.mm-view').style.height='800px';
             window.keywordPanel=new MindMapPanel(testMap,document.querySelector('.mm-view-body'),()=>{});
+            keywordPanel.toggle();
             window.keywordBefore={markdown:testMap.getMarkdown(),history:testMap.exec.history.undos.length};
         });
         const keywordInput=page.getByRole('textbox',{name:'Highlight keyword',exact:true});
@@ -1547,6 +1549,7 @@ const code = names.map(name => { assert.ok(definitions.has(name), name); return 
         await page.evaluate(()=>{
             const host=document.body;
             window.layoutPanel=new MindMapPanel(testMap,host,()=>{});
+            layoutPanel.toggle();
             testMap.refresh();
             layoutPanel.update();
         });

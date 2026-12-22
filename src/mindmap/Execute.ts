@@ -36,6 +36,8 @@ interface DataProps {
     nodes?:INode[],
     dropNode?:INode,
     type?:string,
+    delta?:number,
+    changes?:Array<{ node: INode; oldText: string; newText: string }>,
 };
 
 export default class Exec{
@@ -119,6 +121,26 @@ export default class Exec{
                 break;
             case 'moveNodes':
                 this.history.execute(new cmd.MoveNodes(data.nodes, data.dropNode, data.type));
+                break;
+            case 'insertParentNode':
+                if (data?.parent && data?.nodes?.length) {
+                    const wrapper = new INode({ id: uuid(), text: data.text ?? t('Sub title') }, data.parent.mindmap);
+                    const command = new cmd.InsertParentNode(wrapper, data.parent, data.nodes, data.parent.mindmap);
+                    command.edit = data.edit !== false;
+                    this.history.execute(command);
+                    l_return = wrapper;
+                }
+                break;
+            case 'reorderSiblingNode':
+                if (data?.node && typeof data.delta === 'number') {
+                    this.history.execute(new cmd.ReorderSiblingNode(data.node, data.delta, data.node.mindmap));
+                }
+                break;
+            case 'batchChangeNodeText':
+                if (data?.changes?.length) {
+                    const mind = data.changes[0].node.mindmap;
+                    this.history.execute(new cmd.BatchChangeNodeText(data.changes, mind));
+                }
                 break;
        }
 

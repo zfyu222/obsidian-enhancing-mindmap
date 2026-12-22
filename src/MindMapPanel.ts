@@ -53,16 +53,31 @@ export default class MindMapPanel {
     private layoutStatus!: HTMLElement;
     private expandAllButton!: HTMLButtonElement;
     private collapseAllButton!: HTMLButtonElement;
+    private levelButtons: HTMLButtonElement[] = [];
     private noteSection!: HTMLElement;
     private notePreview!: HTMLElement;
     private noteEditButton!: HTMLButtonElement;
     private noteDeleteButton!: HTMLButtonElement;
     private noteRenderKey = '';
     private noteRenderSeq = 0;
+    private edgeToggle?: HTMLButtonElement;
+    private autoOpened = false;
+    private userPinned = false;
     constructor(private map: MindMap, host: HTMLElement, manage: () => void, private mobile = false) {
         this.doc = host.ownerDocument;
         this.element = document.createElement('aside'); this.element.className = 'mm-side-panel';
-        this.element.setAttribute('aria-label', t('Mind map panel')); host.appendChild(this.element);
+        this.element.setAttribute('aria-label', t('Mind map panel'));
+        if (!mobile) {
+            this.element.hidden = true;
+            this.edgeToggle = this.doc.createElement('button');
+            this.edgeToggle.type = 'button';
+            this.edgeToggle.className = 'mm-panel-edge-toggle';
+            this.edgeToggle.innerHTML = '<svg viewBox="0 0 10 14" width="8" height="12" aria-hidden="true"><path d="M2 1.5L8.5 7L2 12.5Z" fill="currentColor"/></svg>';
+            this.edgeToggle.addEventListener('mousedown', event => event.preventDefault());
+            this.edgeToggle.addEventListener('click', () => this.toggle());
+            host.appendChild(this.edgeToggle);
+        }
+        host.appendChild(this.element);
         const title = document.createElement('h3'); title.textContent = t('Mind map panel'); this.element.appendChild(title);
         if (mobile) {
             this.element.classList.add('mm-mobile-panel'); this.element.hidden = true;
@@ -166,7 +181,8 @@ export default class MindMapPanel {
         // Capture the range before a number input or native color picker takes focus.
         this.element.addEventListener('pointerdown', this.captureRange, true);
         this.doc.addEventListener('selectionchange', this.selectionChange);
-        map.on('toolbarChange', this.update); map.on('mindMapChange', this.update); map.appEl.addEventListener('input', this.selectionChange);
+        map.on('toolbarChange', this.update); map.on('mindMapChange', this.update); map.on('editStateChange', this.handleEditStateChange); map.appEl.addEventListener('input', this.selectionChange);
+        this.syncToggleVisual();
         this.update();
     }
     private makeStyleAction(label: 'Copy style' | 'Paste style', run: () => void) {
@@ -272,6 +288,30 @@ export default class MindMapPanel {
         });
         actions.append(this.expandAllButton, this.collapseAllButton);
         section.appendChild(actions);
+        const levelRow = this.doc.createElement('div');
+        levelRow.className = 'mm-panel-level-row';
+        const levelLabel = this.doc.createElement('span');
+        levelLabel.className = 'mm-panel-level-label';
+        levelLabel.textContent = t('Expand to level');
+        levelRow.appendChild(levelLabel);
+        this.levelButtons = [1, 2, 3, 4].map(level => {
+            const btn = this.doc.createElement('button');
+            btn.type = 'button';
+            btn.textContent = `${level}${t('Level')}`;
+            btn.title = `${t('Expand to level')} ${level} (Alt+${level})`;
+            btn.dataset.level = String(level);
+            btn.addEventListener('mousedown', e => e.preventDefault());
+            btn.addEventListener('click', () => {
+                if (this.pending || this.map.isComposing) return;
+                this.cancelFontSize();
+                this.map.expandToLevel?.(level);
+                this.map.focusAfterHistory();
+                this.update();
+            });
+            levelRow.appendChild(btn);
+            return btn;
+        });
+        section.appendChild(levelRow);
         this.element.appendChild(section);
     }
     private makeLayoutAction(label: 'Expand all node' | 'Collapse all node', run: () => void) {
@@ -458,9 +498,10 @@ export default class MindMapPanel {
         this.pending = true;
         const started = applyEditorStyle(this.map, saved.node, saved, style, () => {
             this.pending = false; this.selectionChange();
+            this.handleEditStateChange({ editing: !!this.map.editNode?.data.isEdit });
             if (focusSize) this.fontSize.focus({preventScroll: true});
         });
-        if (!started) { this.pending = false; this.selectionChange(); }
+        if (!started) { this.pending = false; this.selectionChange(); this.handleEditStateChange({ editing: !!this.map.editNode?.data.isEdit }); }
     }
     private apply(key: string, value?: any, keepSizeFocus = false) {
         if (this.pending || this.map.isComposing) return;
@@ -495,6 +536,7 @@ export default class MindMapPanel {
         this.layoutStatus.textContent = preservedLayout ? t('Invalid layout data preserved') : '';
         this.expandAllButton.disabled = !ready || composing || !this.map.canExpandAllNodes();
         this.collapseAllButton.disabled = !ready || composing || !this.map.canCollapseAllNodes();
+        this.levelButtons.forEach(btn => { btn.disabled = !ready || composing; });
         const nodes = ready ? this.map.getSelectedNodes() : [];
         if (this.mobile && !nodes.length) this.hide();
         const presets = this.map.setting.nodeStylePresets || [];
@@ -613,9 +655,48 @@ export default class MindMapPanel {
             this.select.value = mixed ? '__mixed__' : value;
         }
     };
-    toggle() { this.element.hidden = !this.element.hidden; if (this.element.hidden) this.cancelFontSize(); }
+    private syncToggleVisual() {
+        const collapsed = this.element.hidden;
+        if (this.edgeToggle) {
+            this.edgeToggle.classList.toggle('is-collapsed', collapsed);
+            this.edgeToggle.setAttribute('aria-expanded', String(!collapsed));
+            const label = t(collapsed ? 'Expand mind map panel' : 'Collapse mind map panel');
+            this.edgeToggle.title = label;
+            this.edgeToggle.setAttribute('aria-label', label);
+        }
+        this.map.emit?.('panelVisibilityChange', !collapsed);
+    }
+    private handleEditStateChange = (event?: any) => {
+        if (this.mobile || this.pending) return;
+        const state = event && typeof event === 'object' && 'detail' in event ? event.detail : event;
+        const editing = !!state?.editing || !!this.map.editNode?.data.isEdit;
+        if (editing) {
+            if (this.element.hidden) {
+                this.element.hidden = false;
+                this.autoOpened = true;
+                this.syncToggleVisual();
+                this.update();
+            }
+        } else if (this.autoOpened && !this.userPinned) {
+            this.autoOpened = false;
+            this.element.hidden = true;
+            this.cancelFontSize();
+            this.syncToggleVisual();
+        }
+    };
+    toggle() {
+        const opening = this.element.hidden;
+        this.element.hidden = !opening;
+        this.autoOpened = false;
+        this.userPinned = opening;
+        if (!opening) this.cancelFontSize();
+        this.syncToggleVisual();
+        if (opening) this.update();
+    }
     destroy() {
         if (this.updateKeywords) this.map.off('keywordHighlightsChange', this.updateKeywords);
+        this.map.off('editStateChange', this.handleEditStateChange);
+        this.edgeToggle?.remove();
         this.cancelFontSize();
         this.map.appEl.removeEventListener('click', this.canvasClick);
         this.doc.removeEventListener('selectionchange', this.selectionChange);

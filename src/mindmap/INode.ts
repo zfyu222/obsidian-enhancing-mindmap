@@ -340,6 +340,8 @@ export default class Node {
         if(!this.containEl.classList.contains('mm-edit-node')){
             this.containEl.classList.add('mm-edit-node')
         }
+        this.mindmap.emit('editStateChange', { editing: true, node: this });
+        this.mindmap.emit('toolbarChange');
     }
 
     selectText() {
@@ -580,10 +582,13 @@ export default class Node {
         this.contentEl.setAttribute('contentEditable','false');
         this.containEl.setAttribute('draggable', this.isSelect ? 'true' : 'false');
         this.data.isEdit = false;
+        if (this.mindmap.editNode === this) this.mindmap.editNode = null;
 
         if(this.containEl.classList.contains('mm-edit-node')){
             this.containEl.classList.remove('mm-edit-node')
         }
+        this.mindmap.emit('editStateChange', { editing: false, node: this });
+        this.mindmap.emit('toolbarChange');
 
     }
 
@@ -850,6 +855,35 @@ export default class Node {
         });
     }
 
+    countDescendants(): number {
+        let count = 0;
+        const stack = this.children ? this.children.slice() : [];
+        while (stack.length) {
+            const current = stack.pop();
+            if (!current) continue;
+            count++;
+            if (current.children?.length) {
+                for (let i = 0; i < current.children.length; i++) stack.push(current.children[i]);
+            }
+        }
+        return count;
+    }
+
+    updateCollapseBadge() {
+        if (!this._barDom) return;
+        if (!this.isExpand && this.children?.length) {
+            const count = this.countDescendants();
+            const label = count > 99 ? '99+' : String(count);
+            this._barDom.textContent = label;
+            this._barDom.dataset.count = label;
+            this._barDom.classList.add('mm-bar-has-count');
+        } else {
+            this._barDom.textContent = '';
+            delete this._barDom.dataset.count;
+            this._barDom.classList.remove('mm-bar-has-count');
+        }
+    }
+
     expand(){
         if (this.virtualSource) this.mindmap.grafts?.rememberExpansion(this, true);
         this.isExpand =true;
@@ -867,6 +901,7 @@ export default class Node {
         if(this.containEl.classList.contains('mm-node-collapse')){
             this.containEl.classList.remove('mm-node-collapse')
         }
+        this.updateCollapseBadge();
     }
 
     collapse(){
@@ -889,6 +924,7 @@ export default class Node {
         if(!this.containEl.classList.contains('mm-node-collapse')){
             this.containEl.classList.add('mm-node-collapse')
         }
+        this.updateCollapseBadge();
     }
 
 

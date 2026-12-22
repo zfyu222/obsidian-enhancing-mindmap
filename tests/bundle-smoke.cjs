@@ -155,3 +155,52 @@ assert.equal(globalEvent.prevented, true); assert.deepEqual(historyCalls, ['comm
 globalMap.appKeydown({ ...globalEvent, shiftKey: true });
 assert.deepEqual(historyCalls, ['commit', 'undo', 'redo']);
 console.log('Release bundle unselected/body-focus history commits drafts and supports undo/redo.');
+
+// Exercise new P0 shortcuts in the built release bundle (Ctrl+F, F2, Shift+Tab, Alt+Up, Ctrl+/, Alt+2, Shift+1, ?, Space pan).
+const p0Ops = [];
+const p0Map = Object.create(MindMap.prototype);
+p0Map.isFocused = true;
+p0Map.mindScale = 100;
+p0Map.view = { app: { workspace: { getActiveViewOfType: () => p0Map.view } } };
+p0Map._menuDom = { style: {} };
+p0Map.containerEL = { contains: () => true, scrollLeft: 200, scrollTop: 150, classList: { add() {}, remove() {} } };
+const p0Root = { data: { isRoot: true }, children: [] };
+const p0Child = { data: {}, parent: p0Root, children: [], isExpand: true, edit() { p0Ops.push('edit'); } };
+p0Root.children.push(p0Child);
+p0Map.root = p0Root;
+p0Map.selectNode = p0Child;
+p0Map.searchBar = { open(r) { p0Ops.push(r ? 'replace' : 'find'); } };
+p0Map.shortcutsModal = { toggle() { p0Ops.push('shortcuts'); } };
+p0Map.insertParentNode = () => p0Ops.push('insertParent');
+p0Map.reorderSelectedNode = d => p0Ops.push(`reorder:${d}`);
+p0Map.toggleCollapseSelected = () => p0Ops.push('toggleCollapse');
+p0Map.expandToLevel = n => p0Ops.push(`level:${n}`);
+p0Map.fitToViewport = () => p0Ops.push('fit');
+p0Map.selectAllVisibleNodes = () => p0Ops.push('selectAll');
+p0Map.scale = n => p0Ops.push(`scale:${n}`);
+function p0Key(key, props = {}) {
+    const e = { key, target: null, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, stopImmediatePropagation() {}, ...props };
+    p0Map.appKeydown(e);
+    assert.equal(e.defaultPrevented, true, `Expected ${key} to be handled`);
+}
+p0Key('f', { ctrlKey: true });
+p0Key('h', { ctrlKey: true });
+p0Key('F2');
+p0Key('Tab', { shiftKey: true });
+p0Key('ArrowUp', { altKey: true });
+p0Key('/', { ctrlKey: true });
+p0Key('2', { altKey: true });
+p0Key('!', { shiftKey: true });
+p0Key('?');
+p0Key('a', { ctrlKey: true });
+p0Key('0', { ctrlKey: true });
+// Space + left drag pans canvas without triggering edit on keyup
+p0Key(' ');
+p0Map.appMouseDown({ button: 0, target: { closest: () => null }, clientX: 50, clientY: 50, preventDefault() {} });
+p0Map.appMouseMove({ clientX: 80, clientY: 70 });
+assert.equal(p0Map.containerEL.scrollLeft, 170);
+assert.equal(p0Map.containerEL.scrollTop, 130);
+p0Map.appMouseUp({ button: 0 });
+p0Map.appKeyup({ key: ' ', preventDefault() {} });
+assert.deepEqual(p0Ops, ['find', 'replace', 'edit', 'insertParent', 'reorder:-1', 'toggleCollapse', 'level:2', 'fit', 'shortcuts', 'selectAll', 'scale:100']);
+console.log('Release bundle P0 shortcuts and spacebar hand-pan checks passed.');

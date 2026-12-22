@@ -353,6 +353,9 @@ export default class TextFormatMenu {
                 if (node.parent) action(t('Add sibling'), () => {
                     this.map.execute('addSiblingNode', {parent: node.parent, index: node.parent.children.indexOf(node) + 1});
                 });
+                if (node.parent && !node.data.isRoot && !node.data.summaryRoot && !node.virtualSource) {
+                    action(t('Insert parent node'), () => this.map.insertParentNode?.());
+                }
                 separator();
                 const hasNote = !!node.data.note;
                 action(t(hasNote ? 'Edit note' : 'Add note'), () => this.map.openNodeNote?.(node, hasNote ? 'preview' : 'edit'));
@@ -367,6 +370,10 @@ export default class TextFormatMenu {
             separator();
             action(t('Copy style'), () => this.map.copyNodeStyle(node));
             action(t('Paste style'), () => this.map.pasteNodeStyle(targets), !styleClipboard.node);
+            if (!node.data.isRoot && this.map.view?.copyImageToClipboard) {
+                separator();
+                action(t('Copy selected branch as image'), () => { void this.map.view.copyImageToClipboard(2, true); });
+            }
         } else {
             action(t('Add highlight keyword'), () => {
                 if (this.map.getNodeById(node.getId()) === node && !!node.data.isEdit === editing && node.contentEl.innerText.replace(/\r\n/g, '\n') === saved.text)

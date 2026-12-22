@@ -1,6 +1,6 @@
 import { NodeStylePreset, LocalNodeStyle, styleMarker, applyNodeStyle, findPreset, normalizeNodeStyle } from '../nodeStyles';
 import StyleNodes, { ChangeNodeStyle } from './StyleNodes';
-import { SetLayoutDirect, SetNodesExpansion } from './Cmds';
+import { SetLayoutDirect, SetNodesExpansion, SetLevelExpansion } from './Cmds';
 import { LayoutDirection, normalizeLayoutDirection } from './layout-config';
 import INode, { INodeData } from './INode'
 import SummaryManager from '../summary/manager'
@@ -10,6 +10,8 @@ import KeywordHighlighter from './keyword-highlights'
 import ViewHistory from './view-history'
 import TextFormatMenu from './text-format'
 import NodeNotePopover, { NotePopoverMode } from './NodeNotePopover'
+import MindMapSearchBar from './search-bar'
+import ShortcutsModal from './shortcuts-modal'
 import { normalizeNodeNote } from './node-note'
 import { styleClipboard } from './style-clipboard';
 import Layout from './Layout'
@@ -68,6 +70,9 @@ export default class MindMap {
     _selectionOverlay?: HTMLElement;
     _panning = false;
     _panMoved = false;
+    _spacePanHeld = false;
+    _spacePanning = false;
+    _spacePanDragged = false;
     _suppressContextUntil = 0;
     _suppressClickUntil = 0;
     _editorMouseDown = false;
@@ -113,6 +118,8 @@ export default class MindMap {
     summaryTransaction = false;
     textFormatMenu?: TextFormatMenu;
     notePopover?: NodeNotePopover;
+    searchBar?: MindMapSearchBar;
+    shortcutsModal?: ShortcutsModal;
     pageLayoutDirect?: LayoutDirection;
     layoutPreserved = '';
 
@@ -519,6 +526,92 @@ export default class MindMap {
             else this.undo();
             return;
         }
+        // Global map shortcuts when not editing text
+        if (!editing) {
+            if (mod && !e.altKey && !e.shiftKey && key === 'f') {
+                consume();
+                this.searchBar?.open(false);
+                return;
+            }
+            if (mod && !e.altKey && !e.shiftKey && key === 'h') {
+                consume();
+                this.searchBar?.open(true);
+                return;
+            }
+            if (mod && e.shiftKey && !e.altKey && key === 'f') {
+                consume();
+                this.fitToViewport();
+                return;
+            }
+            if (mod && !e.altKey && !e.shiftKey && key === 'a') {
+                consume();
+                this.selectAllVisibleNodes();
+                return;
+            }
+            if (mod && !e.altKey && !e.shiftKey && (key === '/' || e.code === 'Slash' || e.code === 'NumpadDivide')) {
+                consume();
+                this.toggleCollapseSelected();
+                return;
+            }
+            if (mod && !e.altKey && (key === '0' || e.code === 'Digit0' || e.code === 'Numpad0')) {
+                consume();
+                this.scale(100);
+                return;
+            }
+            if (mod && !e.altKey && (key === '=' || key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd')) {
+                consume();
+                this.scale(this.mindScale + 10);
+                return;
+            }
+            if (mod && !e.altKey && (key === '-' || key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract')) {
+                consume();
+                this.scale(this.mindScale - 10);
+                return;
+            }
+            if (!mod && !e.altKey && e.shiftKey && (key === '!' || e.code === 'Digit1')) {
+                consume();
+                this.fitToViewport();
+                return;
+            }
+            if (!mod && !e.altKey && key === '?') {
+                consume();
+                this.shortcutsModal?.toggle();
+                return;
+            }
+            if (!mod && e.altKey && !e.shiftKey && (key === 'arrowup' || key === 'arrowdown')) {
+                consume();
+                this.reorderSelectedNode(key === 'arrowup' ? -1 : 1);
+                return;
+            }
+            if (!mod && e.altKey && !e.shiftKey && /^[1-9]$/.test(key)) {
+                consume();
+                this.expandToLevel(Number(key));
+                return;
+            }
+            if (!mod && !e.altKey && e.shiftKey && key === 'tab' && node?.parent && !node.data.isRoot && !node.data.summaryRoot && !node.virtualSource) {
+                consume();
+                this.insertParentNode();
+                return;
+            }
+            if (!mod && !e.altKey && e.shiftKey && key === 'enter' && node?.parent) {
+                consume();
+                this.execute('addSiblingNode', {
+                    parent: node.parent,
+                    index: node.parent.children.indexOf(node)
+                });
+                if (this._menuDom) this._menuDom.style.display = 'none';
+                return;
+            }
+            if (!mod && !e.altKey && !e.shiftKey && key === ' ') {
+                consume();
+                if (!e.repeat) {
+                    this._spacePanHeld = true;
+                    this._spacePanDragged = false;
+                    this.containerEL?.classList?.add('mm-space-pan');
+                }
+                return;
+            }
+        }
         if (mod || e.altKey || e.shiftKey || !node) return;
         if (key === 'tab' || key === 'insert' || key === 'enter') {
             consume();
@@ -538,11 +631,11 @@ export default class MindMap {
                 if (!node.isExpand) node.expand();
                 this.execute('addChildNode', { parent: node });
             }
-            this._menuDom.style.display = 'none';
-        } else if (!editing && key === ' ') {
+            if (this._menuDom) this._menuDom.style.display = 'none';
+        } else if (!editing && key === 'f2') {
             consume();
             node.edit();
-            this._menuDom.style.display = 'none';
+            if (this._menuDom) this._menuDom.style.display = 'none';
         } else if (!editing && (key === 'delete' || key === 'backspace') && (!node.data.isRoot || node.data.summaryRoot)) {
             consume();
             this.deleteSelectedNodes();
@@ -558,7 +651,24 @@ export default class MindMap {
         this.isComposing = false;
      }
 
+    clearSpacePan() {
+        this._spacePanHeld = false;
+        this._spacePanning = false;
+        this._spacePanDragged = false;
+        this.containerEL?.classList?.remove('mm-space-pan', 'mm-space-panning');
+    }
+
     appKeyup(e: KeyboardEvent) {
+        if (e.key === ' ' && this._spacePanHeld) {
+            const dragged = this._spacePanDragged;
+            this.clearSpacePan();
+            if (!dragged && this.selectNode && !this.selectNode.data.isEdit && !this.isComposing) {
+                e.preventDefault();
+                this.selectNode.edit();
+                if (this._menuDom) this._menuDom.style.display = 'none';
+            }
+            return;
+        }
         if (!this.isFocused) return; // Check if Mindmap is in focus or not
         var keyCode = e.keyCode || e.which || e.charCode;
         var ctrlKey = e.ctrlKey || e.metaKey;
@@ -1995,6 +2105,11 @@ export default class MindMap {
             evt.preventDefault(); return;
         }
         if (this._editorMouseDown) { this.extendEditorDrag(evt); return; }
+        if (this._spacePanning) {
+            this.containerEL.scrollLeft = this._left - (evt.clientX - this.startX);
+            this.containerEL.scrollTop = this._top - (evt.clientY - this.startY);
+            return;
+        }
         if (this._panning) {
             if (!this._panMoved && Math.abs(evt.clientX - this.startX) + Math.abs(evt.clientY - this.startY) < 4) return;
             this._panMoved = true;
@@ -2064,6 +2179,17 @@ export default class MindMap {
             return;
         }
         if (evt.button !== 0) return;
+        if (this._spacePanHeld) {
+            evt.preventDefault();
+            this._spacePanning = true;
+            this._spacePanDragged = true;
+            this.containerEL?.classList?.add('mm-space-panning');
+            this.startX = evt.clientX;
+            this.startY = evt.clientY;
+            this._left = this.containerEL.scrollLeft;
+            this._top = this.containerEL.scrollTop;
+            return;
+        }
         const element = target.closest('.mm-node');
         if (element) {
             const node = this.getNodeById(element.getAttribute('data-id'));
@@ -2084,6 +2210,12 @@ export default class MindMap {
         if (evt.type === 'blur') {
             this._editorMouseDown = false;
             this._editorClickPending = false;
+            this.clearSpacePan();
+        } else if ((evt as MouseEvent).button === 0 && this._spacePanning) {
+            this._spacePanning = false;
+            this.containerEL?.classList?.remove('mm-space-panning');
+            this._suppressClickUntil = Date.now() + 150;
+            return;
         } else if ((evt as MouseEvent).button === 0 && this._editorMouseDown) {
             this._editorMouseDown = false;
             this._editorClickPending = true;
@@ -2176,6 +2308,11 @@ export default class MindMap {
         this.grafts?.clear();
         this.textFormatMenu?.close();
         this.notePopover?.close(false);
+        this.searchBar?.destroy();
+        this.searchBar = undefined;
+        this.shortcutsModal?.destroy();
+        this.shortcutsModal = undefined;
+        this.clearSpacePan();
         this.relations?.clear();
         this.summaries?.clear();
         this.clearNode();
@@ -2442,6 +2579,88 @@ export default class MindMap {
         this.exec.history.execute(new SetNodesExpansion(this, nodes, false));
         this.emit('toolbarChange');
     }
+    expandToLevel(level: number) {
+        if (this.isComposing || !this.root || !Number.isInteger(level) || level < 1) return;
+        this.finishEditingForHistory();
+        const changes: Array<{ node: INode; before: boolean; after: boolean }> = [];
+        const visit = (node: INode, depth: number) => {
+            if (!node) return;
+            if (node.children?.length) {
+                const desired = depth < level;
+                if (node.isExpand !== desired) {
+                    changes.push({ node, before: node.isExpand, after: desired });
+                }
+                node.children.forEach(child => visit(child, depth + 1));
+            }
+        };
+        visit(this.root, 0);
+        if (!changes.length) return;
+        this.exec.history.execute(new SetLevelExpansion(this, changes));
+        this.emit('toolbarChange');
+    }
+    selectAllVisibleNodes() {
+        if (!this.root || this.isComposing) return;
+        const visible: INode[] = [];
+        this.traverseAll((node: INode) => {
+            if (node.isShow()) visible.push(node);
+        });
+        if (visible.length) this.setSelectedNodes(visible, this.selectNode && visible.includes(this.selectNode) ? this.selectNode : visible[0], false);
+    }
+    toggleCollapseSelected() {
+        if (!this.root || this.isComposing) return;
+        const targets = this.getSelectedRoots().filter(n => n.children?.length && !n.data.isRoot);
+        if (!targets.length) return;
+        this.finishEditingForHistory();
+        const shouldExpand = targets.some(n => !n.isExpand);
+        const nodes = targets.filter(n => n.isExpand !== shouldExpand);
+        if (!nodes.length) return;
+        this.exec.history.execute(new SetNodesExpansion(this, nodes, shouldExpand));
+        this.emit('toolbarChange');
+    }
+    insertParentNode() {
+        if (!this.root || this.isComposing) return;
+        this.finishEditingForHistory();
+        const roots = this.getSelectedRoots().filter(n => n.parent && !n.data.isRoot && !n.data.summaryRoot && !n.virtualSource);
+        if (!roots.length) return;
+        const parent = roots[0].parent;
+        if (!parent || roots.some(n => n.parent !== parent)) return;
+        this.execute('insertParentNode', { parent, nodes: roots });
+        if (this._menuDom) this._menuDom.style.display = 'none';
+    }
+    reorderSelectedNode(delta: -1 | 1) {
+        if (!this.root || this.isComposing) return;
+        const node = this.selectNode;
+        if (!node?.parent || node.data.isRoot || node.data.summaryRoot || node.virtualSource) return;
+        this.finishEditingForHistory();
+        this.execute('reorderSiblingNode', { node, delta });
+        if (this.setting.focusOnMove) this.centerOnNode(node);
+    }
+    fitToViewport() {
+        if (!this.root || !this.containerEL) return;
+        const boxes: Array<{ x: number; y: number; width: number; height: number }> = [];
+        this.traverseAll((n: INode) => {
+            if (n.isShow()) boxes.push(n.getBox());
+        });
+        if (!boxes.length) { this.center(); return; }
+        const minX = Math.min(...boxes.map(b => b.x));
+        const minY = Math.min(...boxes.map(b => b.y));
+        const maxX = Math.max(...boxes.map(b => b.x + b.width));
+        const maxY = Math.max(...boxes.map(b => b.y + b.height));
+        const contentW = Math.max(1, maxX - minX);
+        const contentH = Math.max(1, maxY - minY);
+        const vpW = this.containerEL.clientWidth || 800;
+        const vpH = this.containerEL.clientHeight || 600;
+        const pad = 64;
+        const rawScale = Math.min((vpW - pad) / contentW, (vpH - pad) / contentH) * 100;
+        const nextScale = Math.max(20, Math.min(100, Math.floor(rawScale)));
+        this.scale(100);
+        const cx = (minX + maxX) / 2;
+        const cy = (minY + maxY) / 2;
+        this.setScaleOrigin(cx, cy);
+        this.containerEL.scrollLeft = Math.max(0, cx - vpW / 2);
+        this.containerEL.scrollTop = Math.max(0, cy - vpH / 2);
+        this.scale(nextScale);
+    }
     refreshNodeStyles() {
         if (!this.root) return;
         this.traverseAll((node: INode) => applyNodeStyle(node, this.setting.nodeStylePresets || [], this.setting.defaultNodeStyle));
@@ -2573,6 +2792,7 @@ export default class MindMap {
         this.renderRefreshTimer = undefined;
         const layout = () => { this.layout(); this.summaries?.layout(); };
         if (this.grafts) this.grafts.withTrees(layout); else layout();
+        this.traverseAll?.((node: INode) => node.updateCollapseBadge?.());
         this.grafts?.renderSourceLinks();
         this.relations?.render();
         this.highlights?.refresh();

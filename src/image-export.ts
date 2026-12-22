@@ -16,20 +16,36 @@ export function exportBackground(element: HTMLElement) {
   return `rgb(${red}, ${green}, ${blue})`;
 }
 
+import { selectionRoots } from './mindmap/selection';
+
 /** Capture a cropped copy so exporting never moves the live graph or its viewport. */
-export function imageSnapshot(map: any) {
+export function imageSnapshot(map: any, options?: { nodes?: any[] }) {
   const boxes: any[] = [];
-  map.traverseAll((node: any) => { if (node.isShow()) boxes.push(node.getBox()); });
-  const svg = map.contentEL.querySelector('svg');
-  if (svg) {
-    const box = svg.getBBox();
-    if (box.width || box.height) boxes.push(box);
+  let allowedIds: Set<string> | null = null;
+  if (options?.nodes?.length) {
+    const roots = selectionRoots(options.nodes);
+    allowedIds = new Set<string>();
+    const visit = (node: any) => {
+      if (!node || !node.isShow()) return;
+      allowedIds!.add(node.getId());
+      boxes.push(node.getBox());
+      (node.children || []).forEach(visit);
+    };
+    roots.forEach(visit);
+  } else {
+    map.traverseAll((node: any) => { if (node.isShow()) boxes.push(node.getBox()); });
+    const svg = map.contentEL.querySelector('svg');
+    if (svg) {
+      const box = svg.getBBox();
+      if (box.width || box.height) boxes.push(box);
+    }
   }
   if (!boxes.length) throw new Error('Empty mind map');
-  const left = Math.min(...boxes.map(box => box.x)) - 60;
-  const top = Math.min(...boxes.map(box => box.y)) - 60;
-  const width = Math.ceil(Math.max(...boxes.map(box => box.x + box.width)) - left + 60);
-  const height = Math.ceil(Math.max(...boxes.map(box => box.y + box.height)) - top + 60);
+  const pad = allowedIds ? 40 : 60;
+  const left = Math.min(...boxes.map(box => box.x)) - pad;
+  const top = Math.min(...boxes.map(box => box.y)) - pad;
+  const width = Math.ceil(Math.max(...boxes.map(box => box.x + box.width)) - left + pad);
+  const height = Math.ceil(Math.max(...boxes.map(box => box.y + box.height)) - top + pad);
   const background = exportBackground(map.contentEL);
   const host = map.contentEL.ownerDocument.createElement('div');
   Object.assign(host.style, { position: 'fixed', left: '-100000px', top: '0', pointerEvents: 'none' });
@@ -40,21 +56,52 @@ export function imageSnapshot(map: any) {
   // Its background color is already flattened into the crop, including any alpha.
   Object.assign(clone.style, { position: 'absolute', left: `${-left}px`, top: `${-top}px`,
     width: `${map.contentEL.offsetWidth}px`, height: `${map.contentEL.offsetHeight}px`, transform: 'none', backgroundColor: 'transparent' });
+  if (allowedIds) {
+    clone.querySelectorAll('.mm-node').forEach(el => {
+      const id = el.getAttribute('data-id') || '';
+      if (!allowedIds!.has(id)) el.remove();
+    });
+    clone.querySelectorAll('[data-branch-node]').forEach(el => {
+      const childId = el.getAttribute('data-branch-node') || '';
+      const parentId = el.getAttribute('data-branch-parent') || '';
+      if (!allowedIds!.has(childId) || !allowedIds!.has(parentId)) el.remove();
+    });
+    clone.querySelectorAll('.mm-relations, .mm-graft-links, .mm-summaries-svg').forEach(el => el.remove());
+  }
+  const sourceMap = new Map<string, HTMLImageElement>();
   const sourceImages = map.contentEL.querySelectorAll('img') as NodeListOf<HTMLImageElement>;
+  sourceImages.forEach((img, i) => sourceMap.set(`${img.getAttribute('src') || ''}::${i}`, img));
   const images: HTMLImageElement[] = [];
-  clone.querySelectorAll('img').forEach((image, index) => {
-    const source = sourceImages[index];
-    if (!source.getClientRects().length) return;
-    const style = source.ownerDocument.defaultView!.getComputedStyle(source);
-    // A fresh offscreen clone has no intrinsic size until decoding finishes.
-    image.style.width = style.width;
-    image.style.height = style.height;
-    image.removeAttribute('srcset');
-    image.loading = 'eager';
-    image.src = source.currentSrc || source.src;
-    images.push(image);
-  });
-  clone.querySelectorAll('.mm-node-select, .mm-edit-node').forEach(el => el.classList.remove('mm-node-select', 'mm-edit-node'));
+  const cloneImages = clone.querySelectorAll('img');
+  if (allowedIds) {
+    cloneImages.forEach(image => {
+      const src = image.getAttribute('src') || '';
+      const source = Array.from(sourceImages).find(s => (s.getAttribute('src') || '') === src && s.getClientRects().length);
+      if (!source) return;
+      const style = source.ownerDocument.defaultView!.getComputedStyle(source);
+      image.style.width = style.width;
+      image.style.height = style.height;
+      image.removeAttribute('srcset');
+      image.loading = 'eager';
+      image.src = source.currentSrc || source.src;
+      images.push(image);
+    });
+  } else {
+    cloneImages.forEach((image, index) => {
+      const source = sourceImages[index];
+      if (!source?.getClientRects().length) return;
+      const style = source.ownerDocument.defaultView!.getComputedStyle(source);
+      // A fresh offscreen clone has no intrinsic size until decoding finishes.
+      image.style.width = style.width;
+      image.style.height = style.height;
+      image.removeAttribute('srcset');
+      image.loading = 'eager';
+      image.src = source.currentSrc || source.src;
+      images.push(image);
+    });
+  }
+  clone.querySelectorAll('.mm-node-select, .mm-edit-node, .mm-search-match, .mm-search-current').forEach(el =>
+    el.classList.remove('mm-node-select', 'mm-edit-node', 'mm-search-match', 'mm-search-current'));
   clone.querySelectorAll('.mm-node-resize, .mm-node-menu, .mm-node-layout-indicate, .mm-selection-rectangle').forEach(el => el.remove());
   crop.appendChild(clone);
   host.appendChild(crop);

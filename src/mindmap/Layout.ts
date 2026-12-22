@@ -553,6 +553,7 @@ export default class Layout {
 					linejoin: 'round',
 					dasharray: branchDashArray(node.data.nodeStyle, child.data.nodeStyle)
 				}).fill('none');
+				line1.attr?.({ 'data-branch-node': child.getId(), 'data-branch-parent': node.getId() });
 
 				if (lineWidth % 2 == 1) {
 					var x11 = parseInt(childPos.x+'') - 0.5;
@@ -580,12 +581,13 @@ export default class Layout {
 
 				} else {
 
-					me.svgDom.line(x11, y11, x22, y22).stroke({
+					const underline = me.svgDom.line(x11, y11, x22, y22).stroke({
 						color: _stroke,
 						width: lineWidth,
 						linecap: 'miter',
 						linejoin: 'miter'
 					}).fill('none');
+					underline.attr?.({ 'data-branch-node': child.getId(), 'data-branch-parent': child.getId() });
 
 					//var c = parseInt((to.y - from.y) / 6+'');
 					 var cpx11 = {
