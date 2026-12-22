@@ -4,7 +4,7 @@ const fs = require('node:fs'), vm = require('node:vm'), ts = require('typescript
 function load(file, deps = {}) {
     const module = {exports: {}};
     vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,
-        {module,exports:module.exports,require:id=>id.endsWith('nodeStyles') ? styles : deps[id] || {},console,setTimeout,clearTimeout});
+        {module,exports:module.exports,require:id=>id.endsWith('nodeStyles') ? styles : id.endsWith('node-note') ? load('src/mindmap/node-note.ts') : deps[id] || {},console,setTimeout,clearTimeout});
     return module.exports;
 }
 const styles = load('src/nodeStyles.ts');

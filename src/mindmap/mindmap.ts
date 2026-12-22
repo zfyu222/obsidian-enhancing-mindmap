@@ -9,6 +9,8 @@ import GraftManager from '../grafts/manager'
 import KeywordHighlighter from './keyword-highlights'
 import ViewHistory from './view-history'
 import TextFormatMenu from './text-format'
+import NodeNotePopover, { NotePopoverMode } from './NodeNotePopover'
+import { normalizeNodeNote } from './node-note'
 import { styleClipboard } from './style-clipboard';
 import Layout from './Layout'
 import { Notice, Platform } from 'obsidian'
@@ -109,6 +111,7 @@ export default class MindMap {
     viewHistory?: ViewHistory;
     summaryTransaction = false;
     textFormatMenu?: TextFormatMenu;
+    notePopover?: NodeNotePopover;
     pageLayoutDirect?: LayoutDirection;
     layoutPreserved = '';
 
@@ -1597,7 +1600,7 @@ export default class MindMap {
         if (this.isNodeEditorTarget(evt.target)) return;
         if (Date.now() < this._suppressClickUntil) { this._suppressClickUntil = 0; evt.preventDefault(); return; }
         var targetEl = evt.target as HTMLElement;
-        if (this.grafts?.pending && targetEl && !targetEl.closest('a, .mm-node-bar, .mm-node-menu')) {
+        if (this.grafts?.pending && targetEl && !targetEl.closest('a, .mm-node-bar, .mm-node-menu, .mm-node-note-btn')) {
             const element = targetEl.closest('.mm-node');
             if (element) {
                 const target = this.grafts.original(this.getNodeById(element.getAttribute('data-id')));
@@ -1605,7 +1608,7 @@ export default class MindMap {
             }
             this.grafts.cancel();
         }
-        if(this.relations?.pending && targetEl && !targetEl.closest('a, .mm-node-bar, .mm-node-menu')) {
+        if(this.relations?.pending && targetEl && !targetEl.closest('a, .mm-node-bar, .mm-node-menu, .mm-node-note-btn')) {
             const element=targetEl.closest('.mm-node');
             if(element){evt.preventDefault();evt.stopPropagation();this.relations.create(this.relations.pending,element.getAttribute('data-id'));return;}
             this.relations.cancel();
@@ -1625,6 +1628,18 @@ export default class MindMap {
                         evt.ctrlKey || evt.metaKey
                     );
                 }
+            }
+
+            if (targetEl.closest('.mm-node-note-btn')) {
+                evt.preventDefault();
+                evt.stopPropagation();
+                const noteNodeEl = targetEl.closest('.mm-node');
+                const noteNode = noteNodeEl && this.getNodeById(noteNodeEl.getAttribute('data-id'));
+                if (noteNode) {
+                    this.setSelectedNodes([noteNode], noteNode);
+                    this.openNodeNote(noteNode, 'preview');
+                }
+                return;
             }
 
             if (targetEl.hasClass('mm-node-bar')) {
@@ -1683,7 +1698,7 @@ export default class MindMap {
     }
 
     appDragstart(evt: DragEvent) {
-        if (this._nodeResize || (evt.target as HTMLElement)?.closest?.('.mm-node-resize')) { evt.preventDefault(); return; }
+        if (this._nodeResize || (evt.target as HTMLElement)?.closest?.('.mm-node-resize, .mm-node-note-btn')) { evt.preventDefault(); return; }
         if (this.isNodeEditorTarget(evt.target)) return;
         const element = (evt.target as HTMLElement)?.closest('.mm-node');
         if (!element) return;
@@ -2030,7 +2045,7 @@ export default class MindMap {
             return;
         }
         const target = evt.target as HTMLElement;
-        if (target.closest('.mm-node-menu, .mm-node-bar, a, input, textarea, [contenteditable="true"]')) return;
+        if (target.closest('.mm-node-menu, .mm-node-bar, .mm-node-note-btn, a, input, textarea, [contenteditable="true"]')) return;
         if (evt.button === 2) {
             const content = target.closest('.mm-node-content');
             const selection = content?.ownerDocument?.defaultView?.getSelection();
@@ -2101,7 +2116,7 @@ export default class MindMap {
         if (this.isNodeEditorTarget(evt.target)) return;
         if (evt.target instanceof HTMLElement) {
 
-            if (evt.target.hasClass('mm-node-bar')) {
+            if (evt.target.hasClass('mm-node-bar') || evt.target.closest('.mm-node-note-btn')) {
                 evt.preventDefault();
                 evt.stopPropagation();
                 return;
@@ -2153,6 +2168,7 @@ export default class MindMap {
         this.renderRefreshTimer = undefined;
         this.grafts?.clear();
         this.textFormatMenu?.close();
+        this.notePopover?.close(false);
         this.relations?.clear();
         this.summaries?.clear();
         this.clearNode();
@@ -2425,6 +2441,26 @@ export default class MindMap {
         this.refresh();
         this.emit('toolbarChange');
     }
+    openNodeNote(node?: INode, mode?: NotePopoverMode) {
+        const target = node || this.selectNode;
+        if (!target || this.isComposing) return;
+        this.finishEditingForHistory();
+        if (!this.notePopover) this.notePopover = new NodeNotePopover(this);
+        this.notePopover.open(target, mode);
+    }
+
+    deleteNodeNote(node?: INode) {
+        const target = node || this.selectNode;
+        if (!target || this.isComposing) return;
+        const source = this.grafts?.original(target) || target;
+        const before = normalizeNodeNote(source.data.note);
+        if (!before) return;
+        this.finishEditingForHistory();
+        if (this.notePopover?.node === source) this.notePopover.close(false);
+        this.execute('setNodeNote', { node: source, oldNote: before, note: undefined });
+        this.focusAfterHistory();
+    }
+
     finishEditingForHistory() {
         const editor = this.editNode || (this.selectNode?.data.isEdit ? this.selectNode : null);
         if (editor?.data.isEdit) editor.cancelEdit();
@@ -2525,6 +2561,9 @@ export default class MindMap {
         this.grafts?.renderSourceLinks();
         this.relations?.render();
         this.highlights?.refresh();
+        if (this.notePopover?.isOpen() && this.notePopover.node && !this.getNodeById(this.notePopover.node.getId())) {
+            this.notePopover.close(false);
+        }
         this.viewHistory?.seed();
         this.view?.outline?.queueRender();
     }

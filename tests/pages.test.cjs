@@ -3,7 +3,8 @@ const fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript');
 function load(file,deps={}){const module={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module,exports:module.exports,require:id=>deps[id]||{},console,setTimeout,clearTimeout});return module.exports;}
 const styles=load('src/nodeStyles.ts');
 const model=load('src/pages/model.ts');
-const serialize=load('src/pages/serialize.ts',{'../nodeStyles':styles});
+const nodeNote=load('src/mindmap/node-note.ts');
+const serialize=load('src/pages/serialize.ts',{'../nodeStyles':styles,'../mindmap/node-note':nodeNote});
 
 const marker=(id,name)=>`<!-- mm:page {"id":"${id}","name":"${name}"} -->`;
 

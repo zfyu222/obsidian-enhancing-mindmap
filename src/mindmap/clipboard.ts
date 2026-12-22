@@ -62,7 +62,7 @@ export function parseSubtree(text: string, createId: () => string): any[] | null
             const copyTree = (node: any, depth = 0): any => {
                 if (depth > 100 || !node || typeof node.id !== 'string' || typeof node.text !== 'string' || (used.has(node.id) || ids.has(node.id)) || !Array.isArray(node.children)) throw Error('Invalid summary clipboard');
                 used.add(node.id); const id=createId();ids.set(node.id,id);
-                return {id,text:node.text,stylePreset:node.stylePreset,nodeStyle:node.nodeStyle,expanded:true,children:node.children.map((child:any)=>copyTree(child,depth+1))};
+                return {id,text:node.text,...(node.note ? {note:node.note} : {}),stylePreset:node.stylePreset,nodeStyle:node.nodeStyle,expanded:true,children:node.children.map((child:any)=>copyTree(child,depth+1))};
             };
             (result as any).summaries = payload.summaries.map((summary:any)=>{
                 if (!summary || !Array.isArray(summary.memberIds) || !summary.memberIds.length || summary.memberIds.some((id:string)=>!ids.has(id))) throw Error('Invalid summary clipboard references');

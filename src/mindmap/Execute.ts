@@ -14,6 +14,8 @@ interface DataProps {
     text?:string,
     oldText?:string,
     edit?:boolean,
+    note?:string,
+    oldNote?:string,
 
     //change root position
     oldPos?:{
@@ -68,6 +70,11 @@ export default class Exec{
             case 'changeNodeText':
                 if(data){
                     this.history.execute(new cmd.ChangeNodeText(data.node, data.oldText, data.text));
+                }
+                break;
+            case 'setNodeNote':
+                if(data?.node){
+                    this.history.execute(new cmd.SetNodeNote(data.node, data.oldNote, data.note));
                 }
                 break;
             case 'moveNode':

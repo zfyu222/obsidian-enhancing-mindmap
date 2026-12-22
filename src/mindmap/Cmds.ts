@@ -2,6 +2,7 @@ import INode from './INode'
 import MindMap  from './mindmap';
 import { selectionRoots, containsNode } from './selection';
 import { LayoutDirection } from './layout-config';
+import { normalizeNodeNote } from './node-note';
 
 export abstract class Command {
     name:string;
@@ -435,6 +436,32 @@ export class MoveNodes extends Command {
         if (!this.expanded) this.destination.collapse();
         this.mind.setSelectedNodes(this.entries.map(entry => entry.node));
         this.refresh();
+    }
+}
+
+export class SetNodeNote extends Command {
+    node: INode;
+    oldNote?: string;
+    note?: string;
+    constructor(node: INode, oldNote?: string, note?: string) {
+        super('setNodeNote');
+        this.node = node;
+        this.oldNote = normalizeNodeNote(oldNote);
+        this.note = normalizeNodeNote(note);
+    }
+    execute(): boolean {
+        if (this.oldNote === this.note) return false;
+        this.node.setNote(this.note);
+        this.node.mindmap?.grafts?.reconcile?.();
+        this.node.mindmap?.notePopover?.syncNode(this.node);
+        this.refresh(this.node.mindmap);
+        return true;
+    }
+    undo() {
+        this.node.setNote(this.oldNote);
+        this.node.mindmap?.grafts?.reconcile?.();
+        this.node.mindmap?.notePopover?.syncNode(this.node);
+        this.refresh(this.node.mindmap);
     }
 }
 

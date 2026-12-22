@@ -145,7 +145,9 @@ export default class GraftManager {
             mirror.virtualPath = chain;
             if (!mirror.data.isEdit) {
                 const changed = mirror.data.text !== source.data.text || JSON.stringify(mirror.data.nodeStyle) !== JSON.stringify(source.data.nodeStyle) || mirror.data.stylePreset !== source.data.stylePreset;
+                const noteChanged = mirror.data.note !== source.data.note;
                 mirror.data.text = source.data.text; mirror.data.nodeStyle = source.data.nodeStyle; mirror.data.stylePreset = source.data.stylePreset;
+                if (noteChanged) mirror.setNote?.(source.data.note);
                 if ((changed || mirror.virtualPreview) && source !== editingSource) {
                     mirror.virtualPreview = false; mirror.setText(source.data.text);
                 }

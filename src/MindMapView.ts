@@ -22,7 +22,7 @@ import MindMapPlugin from './main'
 import { FRONT_MATTER_REGEX } from './constants'
 import MindMap from "./mindmap/mindmap";
 import INode, { INodeData } from './mindmap/INode'
-import { prepareMainMarkdown, sourceNodeContent } from './summary/markdown';
+import { prepareMainMarkdown, remapParsedLines, sourceNodeContent } from './summary/markdown';
 import MindMapToolbar from './MindMapToolbar';
 import MindMapOutline from './MindMapOutline';
 import PageTabs from './PageTabs';
@@ -789,6 +789,7 @@ export class MindMapView extends TextFileView implements HoverParent {
         summaryMember: !!marker.id,
         stylePreset: prepared.styles.get(mapData.p?.lines?.[0])?.name,
         nodeStyle: prepared.styles.get(mapData.p?.lines?.[0])?.overrides,
+        ...(source.note ? { note: source.note } : {}),
         text: id ? mapData.v.replace(new RegExp(` ?\\^${id}$`, 'im'), '') : mapData.v,
         children: [],
         expanded: true
@@ -805,6 +806,7 @@ export class MindMapView extends TextFileView implements HoverParent {
 
     if (str) {
       const { root } = transformer.transform(prepared.text);
+      remapParsedLines?.(root, prepared);
       const data = transformData(root);
       // A list-only document with one top-level item has that item as its map root.
       if (root.t === 'root' && !data.text && data.children?.length === 1) return data.children[0];

@@ -169,6 +169,10 @@ export default class TextFormatMenu {
                 if (node.parent) action(t('Add sibling'), () => {
                     this.map.execute('addSiblingNode', {parent: node.parent, index: node.parent.children.indexOf(node) + 1});
                 });
+                separator();
+                const hasNote = !!node.data.note;
+                action(t(hasNote ? 'Edit note' : 'Add note'), () => this.map.openNodeNote?.(node, hasNote ? 'preview' : 'edit'));
+                if (hasNote) action(t('Delete note'), () => this.map.deleteNodeNote?.(node));
             }
             separator();
             action(t('Copy style'), () => this.map.copyNodeStyle(node));

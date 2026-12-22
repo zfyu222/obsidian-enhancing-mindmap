@@ -7,6 +7,8 @@ import { styleClipboard } from './mindmap/style-clipboard';
 import { t } from './lang/helpers';
 import KeywordHighlighter from './mindmap/keyword-highlights';
 import { LAYOUT_DIRECTIONS, LayoutDirection, layoutDirectionLabelKey, normalizeLayoutDirection } from './mindmap/layout-config';
+import { MarkdownRenderer } from 'obsidian';
+import { normalizeNodeNote } from './mindmap/node-note';
 
 type TextSelection = {node: any; text: string; start: number; end: number};
 type PresetSource =
@@ -51,6 +53,12 @@ export default class MindMapPanel {
     private layoutStatus!: HTMLElement;
     private expandAllButton!: HTMLButtonElement;
     private collapseAllButton!: HTMLButtonElement;
+    private noteSection!: HTMLElement;
+    private notePreview!: HTMLElement;
+    private noteEditButton!: HTMLButtonElement;
+    private noteDeleteButton!: HTMLButtonElement;
+    private noteRenderKey = '';
+    private noteRenderSeq = 0;
     constructor(private map: MindMap, host: HTMLElement, manage: () => void, private mobile = false) {
         this.doc = host.ownerDocument;
         this.element = document.createElement('aside'); this.element.className = 'mm-side-panel';
@@ -68,6 +76,7 @@ export default class MindMapPanel {
         this.layoutControls();
         if (!map.highlights) map.highlights = new KeywordHighlighter(map);
         this.keywordControls();
+        this.noteControls();
         const section = document.createElement('section'); this.element.appendChild(section);
         this.heading = document.createElement('h4'); this.heading.className = 'mm-panel-style-heading'; section.appendChild(this.heading);
         this.status = document.createElement('p'); this.status.className = 'mm-panel-status'; section.appendChild(this.status);
@@ -189,6 +198,53 @@ export default class MindMapPanel {
             this.map.focusAfterHistory();
         }
     }
+    private noteControls() {
+        const section = this.doc.createElement('section');
+        section.className = 'mm-panel-note';
+        const heading = this.doc.createElement('h4');
+        heading.textContent = t('Node note');
+        const preview = this.doc.createElement('div');
+        preview.className = 'mm-panel-note-preview markdown-rendered';
+        preview.addEventListener('click', (evt: MouseEvent) => {
+            const link = (evt.target as HTMLElement)?.closest?.('a.internal-link') as HTMLAnchorElement | null;
+            if (!link) return;
+            evt.preventDefault();
+            evt.stopPropagation();
+            const href = link.getAttribute('data-href') || link.getAttribute('href');
+            if (href && this.map.view?.app?.workspace?.openLinkText) {
+                this.map.view.app.workspace.openLinkText(
+                    href,
+                    this.map.view?.file?.path || this.map.path || '',
+                    evt.ctrlKey || evt.metaKey
+                );
+            }
+        });
+        const actions = this.doc.createElement('div');
+        actions.className = 'mm-panel-note-actions';
+        const editBtn = this.doc.createElement('button');
+        editBtn.type = 'button';
+        editBtn.addEventListener('mousedown', e => e.preventDefault());
+        editBtn.addEventListener('click', () => {
+            const nodes = this.map.getSelectedNodes();
+            if (nodes.length !== 1) return;
+            this.map.openNodeNote?.(nodes[0], 'edit');
+        });
+        const deleteBtn = this.doc.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.addEventListener('mousedown', e => e.preventDefault());
+        deleteBtn.addEventListener('click', () => {
+            const nodes = this.map.getSelectedNodes();
+            if (nodes.length === 1) this.map.deleteNodeNote?.(nodes[0]);
+        });
+        actions.append(editBtn, deleteBtn);
+        section.append(heading, preview, actions);
+        this.element.appendChild(section);
+        this.noteSection = section;
+        this.notePreview = preview;
+        this.noteEditButton = editBtn;
+        this.noteDeleteButton = deleteBtn;
+    }
+
     private layoutControls() {
         const section = this.doc.createElement('section'); section.className = 'mm-panel-layout';
         const heading = this.doc.createElement('h4'); heading.textContent = t('Mind map layout'); section.appendChild(heading);
@@ -451,6 +507,28 @@ export default class MindMapPanel {
         const textEmpty = !!saved && !saved.text.slice(saved.start, saved.end).trim();
         this.copyStyleButton.disabled = disabled || (textMode ? textEmpty : nodes.length !== 1);
         this.pasteStyleButton.disabled = disabled || (textMode ? textEmpty || !styleClipboard.text : !styleClipboard.node);
+        this.noteSection.hidden = textMode;
+        if (!textMode) {
+            const single = nodes.length === 1 ? (this.map.grafts?.original(nodes[0]) || nodes[0]) : undefined;
+            const note = single ? normalizeNodeNote(single.data.note) || '' : '';
+            this.noteEditButton.disabled = !single || composing;
+            this.noteEditButton.textContent = t(note ? 'Edit note' : 'Add note');
+            this.noteDeleteButton.hidden = !note;
+            this.noteDeleteButton.disabled = !single || composing || !note;
+            const key = single ? `${single.getId()}::${note}` : '__none__';
+            if (key !== this.noteRenderKey) {
+                this.noteRenderKey = key;
+                const seq = ++this.noteRenderSeq;
+                this.notePreview.innerHTML = '';
+                this.notePreview.hidden = !note;
+                if (note) {
+                    const maybePromise = MarkdownRenderer.renderMarkdown(note, this.notePreview, this.map.path || '', null);
+                    if (maybePromise && typeof (maybePromise as Promise<void>).then === 'function') {
+                        (maybePromise as Promise<void>).then(() => { if (seq !== this.noteRenderSeq) return; });
+                    }
+                }
+            }
+        }
         this.heading.textContent = t(textMode ? 'Selected text style' : 'Node style');
         this.status.textContent = textMode ? t('Only selected text is affected') : nodes.length ? t('Selected nodes') + ': ' + nodes.length : t('Select a node to style');
         const presetLabel = t(textMode ? 'Text style preset' : 'Node style preset');

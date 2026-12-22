@@ -15,7 +15,8 @@ function load(file, deps = {}) {
 
 const layoutConfig = load('src/mindmap/layout-config.ts');
 const styles = load('src/nodeStyles.ts');
-const summaryMarkdown = load('src/summary/markdown.ts', { '../nodeStyles': styles });
+const nodeNote = load('src/mindmap/node-note.ts');
+const summaryMarkdown = load('src/summary/markdown.ts', { '../nodeStyles': styles, '../mindmap/node-note': nodeNote });
 const relationsModel = load('src/relations/model.ts');
 const pagesModel = load('src/pages/model.ts');
 const documentModule = load('src/pages/document.ts', {

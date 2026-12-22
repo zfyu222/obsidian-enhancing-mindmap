@@ -1,4 +1,5 @@
 import { applyNodeStyle } from '../nodeStyles';
+import { normalizeNodeNote, notePreviewSnippet } from './node-note';
 import MindMap from './mindmap'
 import {MarkdownRenderer,normalizePath,TFile,parseLinktext,resolveSubpath} from 'obsidian'
 import {t} from '../lang/helpers'
@@ -22,6 +23,7 @@ export function keepLastIndex(dom:HTMLElement) {
 interface INode {
     id: string;
     text: string;
+    note?: string;
     pid?:string;
     mdText?:string;
     isRoot?:Boolean;
@@ -47,6 +49,7 @@ export class INodeData implements INode{
     nodeStyle?: any;
     id:string;
     text:string;
+    note?:string;
     pid?:string;
     mdText?:string;
     isRoot?:Boolean;
@@ -84,6 +87,7 @@ export default class Node {
     stroke?:string;
     //isEdit:boolean=false;
     _barDom:HTMLElement=null;
+    _noteDom:HTMLButtonElement=null;
     data:any
     constructor( data:INode,mindMap?:MindMap){
        this.data = data;
@@ -108,6 +112,7 @@ export default class Node {
         this.containEl.appendChild(this.contentEl);
         //this.containEl.textContent = this.data.text;
         this.initNodeBar();
+        this.initNoteIndicator();
 
         if(this.data.isRoot){
             this.containEl.classList.add('mm-root');
@@ -123,6 +128,37 @@ export default class Node {
         this._barDom = document.createElement('div')
         this._barDom.classList.add('mm-node-bar');
         this.containEl.appendChild(this._barDom);
+    }
+
+    initNoteIndicator(){
+        this._noteDom = document.createElement('button');
+        this._noteDom.type = 'button';
+        this._noteDom.classList.add('mm-node-note-btn');
+        this._noteDom.setAttribute('aria-label', t('Node note'));
+        this._noteDom.setAttribute('draggable', 'false');
+        this._noteDom.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>';
+        this.containEl.appendChild(this._noteDom);
+        this.refreshNoteIndicator();
+    }
+
+    refreshNoteIndicator(){
+        const note = normalizeNodeNote(this.data.note);
+        if (note) this.data.note = note;
+        else delete this.data.note;
+        this.containEl.classList.toggle('mm-node-has-note', !!note);
+        if (!this._noteDom) return;
+        this._noteDom.hidden = !note;
+        const snippet = notePreviewSnippet(note);
+        const label = snippet ? `${t('Node note')}: ${snippet}` : t('Node note');
+        this._noteDom.title = label;
+        this._noteDom.setAttribute('aria-label', label);
+    }
+
+    setNote(note?: string){
+        const clean = normalizeNodeNote(note);
+        if (clean) this.data.note = clean;
+        else delete this.data.note;
+        this.refreshNoteIndicator();
     }
 
     parseText(){

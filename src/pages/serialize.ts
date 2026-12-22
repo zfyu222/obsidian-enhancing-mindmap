@@ -1,4 +1,5 @@
 import { styleMarker } from '../nodeStyles';
+import { formatNodeNoteLines } from '../mindmap/node-note';
 
 /**
  * Serialize one page tree. Both live nodes and plain node data use the same rules so
@@ -16,11 +17,13 @@ export function treeMarkdown(root: any, headLevel: number): string {
     const id = typeof node?.getId === 'function' ? node.getId() : data.id;
     const ending = ((data.stylePreset || data.nodeStyle) ? styleMarker(data.stylePreset, data.nodeStyle) : '') +
       ((data.summaryMember || data.relationMember || data.graftMember) ? ` <!-- mm:node ${JSON.stringify({ id })} -->` : '');
+    const note = data.note;
     if (depth < level) {
       const block = /^(```|~~~|\|)/.test(text);
       lines.push('', '#'.repeat(depth + 1) + ' ' + (block ? '' : (parts.shift() || '')) + ending);
       if (block) lines.push('');
       lines.push(...parts);
+      lines.push(...formatNodeNoteLines(note, ''));
     } else {
       const indent = '\t'.repeat(depth - level);
       // Metadata belongs on the structural list line, outside code fences/tables.
@@ -31,6 +34,7 @@ export function treeMarkdown(root: any, headLevel: number): string {
         lines.push(`${indent}-` + (text ? ' ' + (parts.shift() || '') : '') + ending);
         if (text) parts.forEach(part => lines.push(`${indent}  ${part}`));
       }
+      lines.push(...formatNodeNoteLines(note, `${indent}  `));
     }
     children.forEach((child: any) => walk(child, depth + 1));
   };
