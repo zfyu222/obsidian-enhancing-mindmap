@@ -1327,7 +1327,8 @@ export default class MindMapPlugin extends Plugin {
       layoutDirect: 'mindmap',
       defaultNodeStyle: {},
       nodeStylePresets: [],
-      textStylePresets: []
+      textStylePresets: [],
+      keepRawNodeMarkdown: true
     }, await this.loadData());
     this.settings.defaultNodeStyle = normalizeNodeStyle(this.settings.defaultNodeStyle) || {};
     this.settings.layoutDirect = normalizeLayoutDirection(this.settings.layoutDirect);

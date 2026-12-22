@@ -18,5 +18,5 @@ export class MindMapSettings {
     //strokeArray?:string=''
     strokeArray?:any[];
     focusOnMove:boolean;
-    keepRawNodeMarkdown:boolean = false;
+    keepRawNodeMarkdown:boolean = true;
 }
