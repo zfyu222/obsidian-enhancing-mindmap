@@ -222,10 +222,15 @@ export default class TextFormatMenu {
         this.close();
         const element = (event.target as Element)?.closest?.('.mm-node');
         const node = (element && this.map.getNodeById(element.getAttribute('data-id'))) || this.map.editNode || this.map.selectNode;
-        if (this.map.isComposing || !node || !node.contentEl.contains(event.target as Node)) return false;
-        const editing = !!node.data.isEdit;
+        const target = event.target as Element;
+        const editing = !!node?.data.isEdit;
+        const inNode = !!node && (editing ? node.contentEl.contains(target) : (
+            node.contentEl.contains(target) ||
+            (!!node.containEl?.contains(target) && !target.closest?.('.mm-node-bar, .mm-node-note-btn, .mm-node-resize'))
+        ));
+        if (this.map.isComposing || !node || !inNode) return false;
         const saved = editorSelection(node.contentEl);
-        if (!saved && (editing || (event.target as Element).closest?.('a, button, input'))) return false;
+        if (!saved && (editing || target.closest?.('a, button, input'))) return false;
         const doc: Document = node.contentEl.ownerDocument, menu = doc.createElement('div');
         menu.className = 'mm-text-format-menu'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', t(saved ? 'Text format' : 'Outline node actions'));
         this.element = menu;

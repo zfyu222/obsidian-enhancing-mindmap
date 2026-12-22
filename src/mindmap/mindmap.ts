@@ -1996,7 +1996,8 @@ export default class MindMap {
         }
         if (this._editorMouseDown) { this.extendEditorDrag(evt); return; }
         if (this._panning) {
-            if (Math.abs(evt.clientX - this.startX) + Math.abs(evt.clientY - this.startY) >= 4) this._panMoved = true;
+            if (!this._panMoved && Math.abs(evt.clientX - this.startX) + Math.abs(evt.clientY - this.startY) < 4) return;
+            this._panMoved = true;
             this.containerEL.scrollLeft = this._left - (evt.clientX - this.startX);
             this.containerEL.scrollTop = this._top - (evt.clientY - this.startY);
             return;
@@ -2100,12 +2101,17 @@ export default class MindMap {
     }
 
     appContextMenu(evt: MouseEvent) {
-        if (this._panning || Date.now() < this._suppressContextUntil) {
+        if (this._panMoved || Date.now() < this._suppressContextUntil) {
             evt.preventDefault();
             evt.stopImmediatePropagation();
             return;
         }
-        if (!this.isNodeEditorTarget(evt.target) && !(evt.target as Element)?.closest?.('.mm-node-content')) { this.textFormatMenu?.close(); return; }
+        // On macOS, trackpad two-finger click fires contextmenu before mouseup.
+        // Only right-button dragging (_panMoved) should suppress the context menu.
+        if (this._panning) this._panning = false;
+        const target = evt.target as Element;
+        const onNode = !!(target?.closest?.('.mm-node') && !target.closest?.('.mm-node-bar, .mm-node-note-btn, .mm-node-resize'));
+        if (!this.isNodeEditorTarget(evt.target) && !onNode) { this.textFormatMenu?.close(); return; }
         if (!this.textFormatMenu) this.textFormatMenu = new TextFormatMenu(this);
         if (this.textFormatMenu.show(evt)) {
             evt.preventDefault();

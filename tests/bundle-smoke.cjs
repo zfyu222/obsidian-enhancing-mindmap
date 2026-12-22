@@ -113,7 +113,22 @@ console.log('Release bundle editor click/double-click/drag routing checks passed
     pasteMap.appMouseMove({ clientX: 30, clientY: 40 });
     assert.equal(pasteMap.containerEL.scrollLeft, 80); assert.equal(pasteMap.containerEL.scrollTop, 50);
     pasteMap.appMouseUp({ button: 2 }); assert.equal(pasteMap._panning, false);
-    console.log('Release bundle right-button panning and text/image paste checks passed.');
+    // macOS trackpad two-finger tap fires mousedown(2) -> contextmenu -> mouseup(2)
+    let macMenuShown = false, macPrevented = false;
+    pasteMap._panMoved = false;
+    pasteMap._suppressContextUntil = 0;
+    pasteMap.isNodeEditorTarget = () => false;
+    pasteMap.textFormatMenu = { show: () => { macMenuShown = true; return true; }, close: () => {} };
+    pasteMap.appMouseDown({ button: 2, target: { closest: sel => sel === '.mm-node' ? {} : null }, clientX: 20, clientY: 20, preventDefault() {} });
+    assert.equal(pasteMap._panning, true);
+    pasteMap.appMouseMove({ clientX: 21, clientY: 21 }); // small wobble < 4px must not pan
+    assert.equal(pasteMap._panMoved, false);
+    pasteMap.appContextMenu({ target: { closest: sel => sel === '.mm-node' ? {} : null }, preventDefault() { macPrevented = true; }, stopImmediatePropagation() {} });
+    assert.equal(macMenuShown, true, 'macOS contextmenu before mouseup must open node menu');
+    assert.equal(macPrevented, true);
+    assert.equal(pasteMap._panning, false);
+    pasteMap.appMouseUp({ button: 2 });
+    console.log('Release bundle right-button panning, macOS contextmenu, and text/image paste checks passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
 
 const newNode = { data: { isEdit: true }, _oldText: 'Sub title', contentEl: { innerText: 'Sub title', contains: () => true } };
