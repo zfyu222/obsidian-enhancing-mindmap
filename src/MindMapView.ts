@@ -3,8 +3,10 @@ import { standaloneHtml } from './html-export';
 import { imageSnapshot, imageFilename } from './image-export';
 import MindMapPanel from './MindMapPanel';
 import { SearchNavigation } from './search/navigation';
-import { extractRelations } from './relations/model';
+import { extractRelations, relationsMarkdown } from './relations/model';
 import { extractGrafts, GraftData } from './grafts/model';
+import { extractSummaries, prepareMainMarkdown, remapParsedLines, sourceNodeContent, summaryMarkdown } from './summary/markdown';
+import { extractPageLayout, layoutMarkdown } from './mindmap/layout-config';
 import {
   HoverParent,
   FileManager,
@@ -22,14 +24,12 @@ import MindMapPlugin from './main'
 import { FRONT_MATTER_REGEX } from './constants'
 import MindMap from "./mindmap/mindmap";
 import INode, { INodeData } from './mindmap/INode'
-import { prepareMainMarkdown, remapParsedLines, sourceNodeContent } from './summary/markdown';
 import MindMapToolbar from './MindMapToolbar';
 import MindMapOutline from './MindMapOutline';
 import PageTabs from './PageTabs';
 import { composePage } from './pages/model';
 import { PageDocument, PageState } from './pages/document';
 import { treeMarkdown } from './pages/serialize';
-import { layoutMarkdown } from './mindmap/layout-config';
 import { Transformer } from './markmapLib/markmap-lib';
 import randomColor from "randomcolor";
 import { t } from './lang/helpers'
@@ -208,11 +208,7 @@ export class MindMapView extends TextFileView implements HoverParent {
   /** Capture every loaded page and write the whole document once. */
   saveDocument() {
     if (!this.mindmap || !this.pageDocument) return;
-    // A page action can run before the first render finished resolving the file.
-    if (!this.yamlString && this.file) {
-      this.fileCache = this.app.metadataCache.getFileCache(this.file);
-      this.yamlString = this.getFrontMatter();
-    }
+    this.yamlString = this.getFrontMatter();
     this.captureActivePage();
     this.captureForeignPages();
     this.data = this.yamlString + this.pageDocument.compose(this.mindmap.grafts?.markdown() || '');
@@ -221,6 +217,74 @@ export class MindMapView extends TextFileView implements HoverParent {
     } catch (err) {
       console.log(err);
       new Notice(`${t("Save fail")}`);
+    }
+  }
+
+  getActivePageMarkdown(): string {
+    if (!this.mindmap?.root || !this.pageDocument) return '';
+    this.captureActivePage();
+    const page = this.activePage();
+    if (!page) return '';
+    return composePage(page.tree, page.relationsMarkdown, page.summariesMarkdown, page.layoutMarkdown);
+  }
+
+  applyFullTextMarkdown(rawInput: string): { ok: boolean; error?: string } {
+    if (!this.mindmap || !this.pageDocument) return { ok: false, error: t('Save fail') };
+    const normalized = (rawInput ?? '').replace(/\r\n/g, '\n');
+    const trimmed = normalized.trim();
+    if (!trimmed) return { ok: false, error: t('Outline text cannot be empty') };
+    const fmMatch = /^\ufeff?---\n[\s\S]*?\n---(?:\n|$)/.exec(normalized);
+    const hasFrontMatter = !!fmMatch;
+    const body = (hasFrontMatter ? normalized.slice(fmMatch[0].length) : normalized).trim();
+    if (!body) return { ok: false, error: t('Outline text cannot be empty') };
+    const isFullDocument = hasFrontMatter || /^<!-- mm:page /m.test(body) || /^<!-- mm:grafts /m.test(body);
+    try {
+      if (isFullDocument) {
+        const nextGrafts = extractGrafts(body);
+        const nextDoc = new PageDocument(nextGrafts.main, this.activePageId, index => `${t('Page')} ${index + 1}`);
+        if (nextDoc.error) return { ok: false, error: t('Invalid page marker preserved') };
+        if (!nextDoc.pages.length || !nextDoc.active()?.tree.trim()) {
+          return { ok: false, error: t('Outline text cannot be empty') };
+        }
+        // Validate active page tree before replacing state.
+        this.mdToData(nextDoc.active().tree);
+        if (hasFrontMatter) this.yamlString = fmMatch[0].trimEnd() + '\n\n';
+        this.graftDocument = nextGrafts;
+        this.pageDocument = nextDoc;
+        this.foreignTreeMap().clear();
+        this.foreignBaselineMap().clear();
+        this.renderActivePage();
+        this.saveDocument();
+        return { ok: true };
+      }
+
+      const layout = extractPageLayout(body);
+      const relations = extractRelations(layout.main);
+      const summaries = extractSummaries(relations.main);
+      const nextTree = summaries.main.trim();
+      if (!nextTree) return { ok: false, error: t('Outline text cannot be empty') };
+      // Validate before replacing the live page.
+      this.mdToData(nextTree);
+      const page = this.activePage();
+      if (!page) return { ok: false, error: t('Save fail') };
+      const hasRelations = !!relations.raw || !!relations.preserved;
+      const hasSummaries = !!summaries.raw || !!summaries.preserved;
+      const hasLayout = !!layout.raw || !!layout.preserved;
+      this.pageDocument.capture(page.meta.id, {
+        tree: nextTree,
+        relationsMarkdown: hasRelations ? (relations.preserved || relationsMarkdown(relations.entries)) : page.relationsMarkdown,
+        summariesMarkdown: hasSummaries ? (summaries.preserved || summaryMarkdown(summaries.entries)) : page.summariesMarkdown,
+        layoutMarkdown: hasLayout ? (layout.preserved || layoutMarkdown(layout.direct)) : page.layoutMarkdown,
+        relations: hasRelations ? { entries: relations.entries, preserved: relations.preserved, raw: relations.raw } : page.relations,
+        summaries: hasSummaries ? { entries: summaries.entries, preserved: summaries.preserved, raw: summaries.raw } : page.summaries,
+        layout: hasLayout ? { direct: layout.direct, preserved: layout.preserved, raw: layout.raw } : page.layout,
+        layoutDirect: hasLayout ? layout.direct : page.layoutDirect
+      });
+      this.renderActivePage();
+      this.saveDocument();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   }
 
@@ -278,7 +342,7 @@ export class MindMapView extends TextFileView implements HoverParent {
     this.foreignTreeMap().forEach((root, pageId) => {
       const page = this.pages.find(item => item.meta.id === pageId);
       if (!page) return;
-      const next = treeMarkdown(root, this.plugin.settings.headLevel);
+      const next = treeMarkdown(root, this.plugin.settings.headLevel, !!this.plugin.settings.keepRawNodeMarkdown);
       if (baselines.get(pageId) === next) return;
       page.tree = next;
       page.content = composePage(page.tree, page.relationsMarkdown, page.summariesMarkdown, page.layoutMarkdown);
@@ -369,32 +433,11 @@ export class MindMapView extends TextFileView implements HoverParent {
   }
 
   getFrontMatter() {
-    var frontMatter = '---\n\n';
-  //  var v: any = '';
-    if (this.fileCache?.frontmatter && this.fileCache?.frontmatterPosition) {
-      // for (var k in this.fileCache.frontmatter) {
-      //   if (k != 'position') {
-      //     if (Object.prototype.toString.call(this.fileCache.frontmatter[k]) == '[object Array]' || Object.prototype.toString.call(this.fileCache.frontmatter[k]) == '[object Object]') {
-      //       v = JSON.stringify(this.fileCache.frontmatter[k]);
-      //     } else if (Object.prototype.toString.call(this.fileCache.frontmatter[k]) == '[object Number]' || Object.prototype.toString.call(this.fileCache.frontmatter[k]) == "[object String]") {
-      //       v = this.fileCache.frontmatter[k];
-      //     }
-
-      //     if (v) {
-      //       frontMatter += `${k}: ${v}\n`;
-      //     }
-      //   }
-      // }
-      //var position = this.fileCache.frontmatter.position;
-      var position = this.fileCache.frontmatterPosition;
-      var end =  position['end'].offset;
-
-      frontMatter = this.data.substr(0,end);
+    const match = /^\ufeff?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(this.data || '');
+    if (match) {
+      return match[0].trimEnd() + '\n\n';
     }
-
-    frontMatter+='\n\n';
-    //frontMatter += `\n---\n\n`;
-    return frontMatter
+    return '---\n\n';
   }
 
   constructor(leaf: WorkspaceLeaf, plugin: MindMapPlugin) {
@@ -443,15 +486,39 @@ export class MindMapView extends TextFileView implements HoverParent {
   }
 
   clear() {
-
+    this.searchReady = false;
+    this.renderGeneration++;
+    clearTimeout(this.initTimer);
+    this.searchNavigation.clear();
+    this.outline?.destroy();
+    this.outline = null;
+    this.panel?.destroy();
+    this.panel = null;
+    this.toolbar?.destroy();
+    this.toolbar = null;
+    this.pageTabs?.destroy();
+    this.pageTabs = null;
+    this.foreignTreeMap().clear();
+    this.foreignBaselineMap().clear();
+    this.pageDocument = null;
+    this.pageErrorShown = false;
+    this.pendingGraftSource = '';
+    this.yamlString = '';
+    if (this.mindmap) {
+      this.mindmap.clear();
+      this.contentEl.innerHTML = '';
+      this.mindmap = null;
+    }
   }
 
   getViewData() {
     return this.data;
   }
 
-  setViewData(data: string) {
+  setViewData(data: string, clear = false) {
+    if (clear) this.clear();
     this.data = data;
+    this.yamlString = this.getFrontMatter();
     this.loadPages();
     this.renderActivePage();
   }
@@ -630,7 +697,7 @@ export class MindMapView extends TextFileView implements HoverParent {
 
     const root = make(this.pageData(page));
     this.foreignTreeMap().set(page.meta.id, root);
-    this.foreignBaselineMap().set(page.meta.id, treeMarkdown(root, this.plugin.settings.headLevel));
+    this.foreignBaselineMap().set(page.meta.id, treeMarkdown(root, this.plugin.settings.headLevel, !!this.plugin.settings.keepRawNodeMarkdown));
   }
 
   unresolvedLink() {
@@ -670,17 +737,16 @@ export class MindMapView extends TextFileView implements HoverParent {
   onload() {
     super.onload();
     this.registerEvent(
-      this.app.workspace.on("quick-preview", () => this.onQuickPreview, this)
+      this.app.workspace.on("quick-preview", (file, data) => this.onQuickPreview(file, data), this)
     );
-//    this.registerEvent(
-//      this.app.workspace.on('resize', () => this.updateMindMap(), this)
-//    );
   }
 
   onQuickPreview(file: TFile, data: string) {
-    if (file === this.file && data !== this.data) {
-      this.setViewData(data);
+    if (!this.file || file !== this.file) return;
+    const normalize = (value: string) => (value ?? '').replace(/\r\n/g, '\n');
+    if (normalize(data) !== normalize(this.data)) {
       this.fileCache = this.app.metadataCache.getFileCache(file);
+      this.setViewData(data, false);
     }
   }
 
@@ -693,9 +759,16 @@ export class MindMapView extends TextFileView implements HoverParent {
   }
 
   async onFileMetadataChange(file: TFile) {
-    var path = file.path;
-    let md = await this.app.vault.adapter.read(path);
-    this.onQuickPreview(file, md);
+    if (!this.file || file !== this.file) return;
+    const targetFile = this.file;
+    const generation = this.renderGeneration;
+    try {
+      const md = await this.app.vault.adapter.read(file.path);
+      if (generation !== this.renderGeneration || this.file !== targetFile) return;
+      this.onQuickPreview(file, md);
+    } catch (_) {
+      // File may have been moved or deleted while metadata refreshed.
+    }
   }
 
   pickImages(onPick: (files: File[]) => void) {
@@ -767,9 +840,14 @@ export class MindMapView extends TextFileView implements HoverParent {
     function transformData(mapData: any) {
       var flag = true;
       if (mapData.t == 'blockquote') {
-        mapData = mapData.c[0];
-        flag = false;
-        mapData.v = '> ' + mapData.v;
+        if (mapData.c?.[0]) {
+          mapData = mapData.c[0];
+          flag = false;
+          mapData.v = '> ' + (mapData.v ?? '');
+        } else {
+          flag = false;
+          mapData.v = '> ' + (mapData.v ?? '');
+        }
       }
       // Multiple Markdown lists may remain as structural wrappers in Markmap.
       const flattenLists = (nodes: any[]): any[] => nodes.reduce((out: any[], node: any) =>
@@ -790,6 +868,7 @@ export class MindMapView extends TextFileView implements HoverParent {
         stylePreset: prepared.styles.get(mapData.p?.lines?.[0])?.name,
         nodeStyle: prepared.styles.get(mapData.p?.lines?.[0])?.overrides,
         ...(source.note ? { note: source.note } : {}),
+        ...(source.raw ? { raw: true } : {}),
         text: id ? mapData.v.replace(new RegExp(` ?\\^${id}$`, 'im'), '') : mapData.v,
         children: [],
         expanded: true

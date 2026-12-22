@@ -670,6 +670,69 @@
 .mm-text-format-menu button:focus-visible {
   background: var(--background-modifier-hover, #e5e5e5);
 }
+.mm-menu-submenu-trigger {
+  justify-content: space-between;
+  gap: 12px;
+}
+.mm-menu-arrow {
+  color: var(--text-muted, #888);
+  font-size: 0.85em;
+}
+.mm-text-format-submenu {
+  z-index: 10001;
+}
+.mm-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 2px;
+}
+.mm-text-format-menu .mm-icon-grid-item {
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  font-size: 18px;
+}
+.mm-outline-fulltext {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  padding: 10px 12px 12px;
+  gap: 8px;
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+}
+.mm-outline-fulltext-hint {
+  font-size: var(--font-ui-small, 12px);
+  color: var(--text-muted);
+}
+.mm-outline-fulltext-input {
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 180px;
+  resize: none;
+  padding: 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-primary-alt, var(--background-secondary));
+  color: var(--text-normal);
+  font-family: var(--font-monospace, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: var(--font-ui-small, 13px);
+  line-height: 1.55;
+  tab-size: 2;
+}
+.mm-outline-fulltext-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.mm-outline-button[data-action="fulltext"][aria-pressed="true"] {
+  background: var(--background-modifier-hover);
+  color: var(--text-accent);
+}
 .mm-text-color::before {
   content: '';
   width: 12px;

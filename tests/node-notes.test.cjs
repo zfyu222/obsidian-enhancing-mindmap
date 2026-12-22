@@ -16,8 +16,9 @@ function load(file, deps = {}) {
 
 const styles = load('src/nodeStyles.ts');
 const nodeNote = load('src/mindmap/node-note.ts');
-const summaryMarkdown = load('src/summary/markdown.ts', { '../nodeStyles': styles, '../mindmap/node-note': nodeNote });
-const serialize = load('src/pages/serialize.ts', { '../nodeStyles': styles, '../mindmap/node-note': nodeNote });
+const rawNode = load('src/mindmap/raw-node.ts');
+const summaryMarkdown = load('src/summary/markdown.ts', { '../nodeStyles': styles, '../mindmap/node-note': nodeNote, '../mindmap/raw-node': rawNode });
+const serialize = load('src/pages/serialize.ts', { '../nodeStyles': styles, '../mindmap/node-note': nodeNote, '../mindmap/raw-node': rawNode });
 const selection = load('src/mindmap/selection.ts');
 const graftsModel = load('src/grafts/model.ts');
 const clipboard = load('src/mindmap/clipboard.ts', { './selection': selection, '../grafts/model': graftsModel });

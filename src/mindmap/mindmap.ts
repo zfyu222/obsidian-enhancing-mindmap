@@ -45,7 +45,8 @@ interface Setting {
     headLevel: number,
     layoutDirect: string,
     strokeArray?:any[],
-    focusOnMove?: boolean
+    focusOnMove?: boolean,
+    keepRawNodeMarkdown?: boolean
 }
 
 export default class MindMap {
@@ -2461,6 +2462,14 @@ export default class MindMap {
         this.focusAfterHistory();
     }
 
+    setNodeRaw(node: INode, raw: boolean) {
+        if (!node || this.isComposing || this.getNodeById(node.getId()) !== node) return;
+        const source = this.grafts?.original(node) || node;
+        this.finishEditingForHistory();
+        this.execute('setNodeRaw', { node: source, raw: !!raw });
+        this.focusAfterHistory();
+    }
+
     finishEditingForHistory() {
         const editor = this.editNode || (this.selectNode?.data.isEdit ? this.selectNode : null);
         if (editor?.data.isEdit) editor.cancelEdit();
@@ -2766,7 +2775,7 @@ export default class MindMap {
     }
 
     getTreeMarkdown() {
-        return treeMarkdown(this.root, this.setting.headLevel);
+        return treeMarkdown(this.root, this.setting.headLevel, !!this.setting.keepRawNodeMarkdown);
     }
 
     getMarkdown() {

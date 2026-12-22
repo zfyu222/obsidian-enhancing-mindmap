@@ -465,6 +465,30 @@ export class SetNodeNote extends Command {
     }
 }
 
+export class SetNodeRaw extends Command {
+    node: INode;
+    oldRaw: boolean;
+    raw: boolean;
+    constructor(node: INode, raw: boolean) {
+        super('setNodeRaw');
+        this.node = node;
+        this.oldRaw = !!node.data.raw;
+        this.raw = !!raw;
+    }
+    execute(): boolean {
+        if (this.oldRaw === this.raw) return false;
+        this.node.setRaw(this.raw);
+        this.node.mindmap?.grafts?.reconcile?.();
+        this.refresh(this.node.mindmap);
+        return true;
+    }
+    undo() {
+        this.node.setRaw(this.oldRaw);
+        this.node.mindmap?.grafts?.reconcile?.();
+        this.refresh(this.node.mindmap);
+    }
+}
+
 export class SetLayoutDirect extends Command {
     mind: MindMap;
     before?: LayoutDirection;

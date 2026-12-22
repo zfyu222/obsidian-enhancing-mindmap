@@ -1,5 +1,6 @@
 import { readStyleMarker, styleMarker } from '../nodeStyles';
 import { extractMainNotes, formatNodeNoteLines, normalizeNodeNote, readNoteBlockAt } from '../mindmap/node-note';
+import { extractMainRawBlocks, formatRawNodeLines, needsRawWrapper, readRawBlockAt } from '../mindmap/raw-node';
 export interface SummaryData { id: string; memberIds: string[]; root: any }
 const START = '<!-- mm:summaries:start {"version":1} -->';
 const END = '<!-- mm:summaries:end -->';
@@ -27,14 +28,21 @@ export function extractSummaries(markdown: string) {
             if (!header) throw Error('Malformed summary');
             const meta = JSON.parse(header[2]);
             if (typeof meta.id !== 'string' || !/^[\w-]{1,128}$/.test(meta.id) || ids.has(meta.id) || !Array.isArray(meta.members) || !meta.members.length || meta.members.some((id: any) => typeof id !== 'string' || !/^[\w-]{1,128}$/.test(id)) || new Set(meta.members).size !== meta.members.length) throw Error('Invalid summary references');
-            if (Object.keys(meta).some(key=>!['id','members','expanded'].includes(key))) throw Error('Unknown summary metadata');
+            if (Object.keys(meta).some(key=>!['id','members','expanded','raw'].includes(key))) throw Error('Unknown summary metadata');
             ids.add(meta.id);
-            const root: any = { id: meta.id, text: readStyleMarker(header[1]).text, stylePreset: readStyleMarker(header[1]).name, nodeStyle: readStyleMarker(header[1]).overrides, expanded: true, children: [] };
+            const root: any = { id: meta.id, text: readStyleMarker(header[1]).text, stylePreset: readStyleMarker(header[1]).name, nodeStyle: readStyleMarker(header[1]).overrides, ...(meta.raw ? { raw: true } : {}), expanded: true, children: [] };
             const stack: any[] = [root];
             let current = root, fence = /^\s*(```|~~~)/.test(root.text);
             for (let index = 0; index < lines.length; index++) {
                 const line = lines[index];
                 if (!fence) {
+                    const rawBlock = readRawBlockAt(lines, index);
+                    if (rawBlock) {
+                        current.text = rawBlock.text;
+                        current.raw = true;
+                        index = rawBlock.endIndex;
+                        continue;
+                    }
                     const noteBlock = readNoteBlockAt(lines, index);
                     if (noteBlock) {
                         if (noteBlock.note) current.note = noteBlock.note;
@@ -50,8 +58,8 @@ export function extractSummaries(markdown: string) {
                     const info = item[3] ? JSON.parse(item[3]) : {};
                     if (info.id && (typeof info.id !== 'string' || !/^[\w-]{1,128}$/.test(info.id) || ids.has(info.id))) throw Error('Duplicate summary node ID');
                     if (info.id) ids.add(info.id);
-                    if (Object.keys(info).some(key=>!['id','expanded'].includes(key))) throw Error('Unknown summary node metadata');
-                    const node: any = { id: info.id || '', text: readStyleMarker(item[2]).text, stylePreset: readStyleMarker(item[2]).name, nodeStyle: readStyleMarker(item[2]).overrides, expanded: true, children: [] };
+                    if (Object.keys(info).some(key=>!['id','expanded','raw'].includes(key))) throw Error('Unknown summary node metadata');
+                    const node: any = { id: info.id || '', text: readStyleMarker(item[2]).text, stylePreset: readStyleMarker(item[2]).name, nodeStyle: readStyleMarker(item[2]).overrides, ...(info.raw ? { raw: true } : {}), expanded: true, children: [] };
                     stack[depth].children.push(node); stack[depth + 1] = node; stack.length = depth + 2;
                     current = node; fence = /^\s*(```|~~~)/.test(item[2]);
                 } else {
@@ -69,18 +77,24 @@ export function extractSummaries(markdown: string) {
         return { main, entries: [] as SummaryData[], preserved: raw, error: String(error) };
     }
 }
-export function summaryMarkdown(entries: SummaryData[]): string {
+export function summaryMarkdown(entries: SummaryData[], keepRawMarkdown = false): string {
     if (!entries.length) return '';
     const chunks = entries.map(entry => {
+        const rootRaw = !!entry.root.raw || (!!keepRawMarkdown && needsRawWrapper(entry.root.text));
         const lines = entry.root.text.split('\n');
-        let out = `### ${lines.shift() || ''}${styleMarker(entry.root.stylePreset, entry.root.nodeStyle)} <!-- mm:summary ${JSON.stringify({ id: entry.id, members: entry.memberIds })} -->\n`;
-        if (lines.length) out += lines.join('\n') + '\n';
+        const rootMeta: any = { id: entry.id, members: entry.memberIds, ...(rootRaw ? { raw: true } : {}) };
+        let out = `### ${rootRaw ? '' : (lines.shift() || '')}${styleMarker(entry.root.stylePreset, entry.root.nodeStyle)} <!-- mm:summary ${JSON.stringify(rootMeta)} -->\n`;
+        if (rootRaw) out += formatRawNodeLines(entry.root.text, '').join('\n') + '\n';
+        else if (lines.length) out += lines.join('\n') + '\n';
         const rootNote = formatNodeNoteLines(entry.root.note, '');
         if (rootNote.length) out += rootNote.join('\n') + '\n';
         const visit = (node: any, depth: number) => {
+            const isRaw = !!node.raw || (!!keepRawMarkdown && needsRawWrapper(node.text));
             const text = node.text.split('\n');
-            out += '  '.repeat(depth) + '- ' + (text.shift() || '') + (styleMarker(node.stylePreset, node.nodeStyle)) + ` <!-- mm:item ${JSON.stringify({ id: node.id })} -->\n`;
-            text.forEach((line: string) => { out += '  '.repeat(depth + 1) + line + '\n'; });
+            const itemMeta: any = { id: node.id, ...(isRaw ? { raw: true } : {}) };
+            out += '  '.repeat(depth) + '- ' + (isRaw ? '' : (text.shift() || '')) + (styleMarker(node.stylePreset, node.nodeStyle)) + ` <!-- mm:item ${JSON.stringify(itemMeta)} -->\n`;
+            if (isRaw) out += formatRawNodeLines(node.text, '  '.repeat(depth + 1)).join('\n') + '\n';
+            else text.forEach((line: string) => { out += '  '.repeat(depth + 1) + line + '\n'; });
             const itemNote = formatNodeNoteLines(node.note, '  '.repeat(depth + 1));
             if (itemNote.length) out += itemNote.join('\n') + '\n';
             node.children.forEach((child: any) => visit(child, depth + 1));
@@ -92,20 +106,23 @@ export function summaryMarkdown(entries: SummaryData[]): string {
 }
 export function readNodeMarker(text: string) {
     const match = /\s*<!-- mm:node (\{[^\n]*?\}) -->/.exec(text);
-    if (!match) return { text, id: '' };
-    try { const data = JSON.parse(match[1]); if (typeof data.id !== 'string' || !/^[\w-]{1,128}$/.test(data.id)) throw Error(); return { text: text.replace(match[0], ''), id: data.id }; }
-    catch (_) { return { text, id: '' }; }
+    if (!match) return { text, id: '', raw: false };
+    try { const data = JSON.parse(match[1]); if (typeof data.id !== 'string' || !/^[\w-]{1,128}$/.test(data.id)) throw Error(); return { text: text.replace(match[0], ''), id: data.id, raw: data.raw === true }; }
+    catch (_) { return { text, id: '', raw: false }; }
 }
 
 export function prepareMainMarkdown(source: string) {
     const markers = new Map<number, string>();
+    const rawFlags = new Set<number>();
     const styles = new Map<number, {name?: string; overrides?: any}>();
     const emptyItems = new Set<number>();
     const original = source.split('\n');
-    const { notes, noteLines } = extractMainNotes(original);
+    const { rawTexts, rawLines } = extractMainRawBlocks(original);
+    const { notes, noteLines } = extractMainNotes(original, rawLines);
+    const hiddenLines = new Set<number>([...rawLines, ...noteLines]);
     let fence = '';
     const lines = original.map((line, index) => {
-        if (noteLines.has(index)) return '';
+        if (hiddenLines.has(index)) return '';
         const delimiter = /^\s*(`{3,}|~{3,})/.exec(line);
         if (delimiter) { if (!fence) fence = delimiter[1][0]; else if (delimiter[1][0] === fence) fence = ''; }
         if (fence || delimiter) return line;
@@ -114,19 +131,20 @@ export function prepareMainMarkdown(source: string) {
         if (styled.name || styled.overrides) styles.set(index, {name: styled.name, overrides: styled.overrides});
         const marker = readNodeMarker(styled.text);
         if (marker.id) markers.set(index, marker.id);
-        if (/^\s*[-*+]\s*$/.test(marker.text)) emptyItems.add(index);
+        if (marker.raw || rawTexts.has(index)) rawFlags.add(index);
+        if (/^(?:#{1,6}|\s*[-*+])\s*$/.test(marker.text)) emptyItems.add(index);
         return marker.text;
     });
-    // Drop note lines from the Markmap parser input so blank lines cannot detach
-    // indented child lists, while keeping lineMap to restore original line indices.
+    // Drop raw/note lines from the Markmap parser input so blank lines or inner Markdown
+    // syntax cannot detach or spawn child nodes, while keeping lineMap to restore indices.
     const parserLines: string[] = [];
     const lineMap: number[] = [];
     lines.forEach((line, index) => {
-        if (noteLines.has(index)) return;
+        if (hiddenLines.has(index)) return;
         lineMap.push(index);
         parserLines.push(emptyItems.has(index) ? line + ' \u200b' : line);
     });
-    return { styles, notes, noteLines, lineMap, text: parserLines.join('\n'), lines, markers };
+    return { styles, notes, noteLines: hiddenLines, rawTexts, rawLines, rawFlags, lineMap, text: parserLines.join('\n'), lines, markers };
 }
 export function remapParsedLines(node: any, prepared: ReturnType<typeof prepareMainMarkdown>) {
     if (!node || !prepared.lineMap || prepared.lineMap.length === prepared.lines.length) return;
@@ -145,6 +163,13 @@ export function sourceNodeContent(node: any, prepared: ReturnType<typeof prepare
     const start = node.p?.lines?.[0];
     const stableId = prepared.markers.get(start) || '';
     const note = normalizeNodeNote(prepared.notes?.get(start));
+    const raw = !!prepared.rawFlags?.has(start);
+    if (start !== undefined && prepared.rawTexts?.has(start) && (node.t === 'heading' || node.t === 'list_item')) {
+        const children = (node.c || []).filter((child: any) => ['list_item', 'heading'].includes(child.t));
+        const end = Math.min(prepared.lines.length, ...children.map((child: any) => child.p?.lines?.[0] ?? prepared.lines.length));
+        node.c = children;
+        return { text: prepared.rawTexts.get(start)!, stableId, foldedId: '', raw: true, note, startLine: start, endLine: end };
+    }
     if (start !== undefined && node.t === 'heading') {
         const header = /^(#{1,6})\s?(.*)$/.exec(prepared.lines[start]);
         if (header) {
@@ -167,13 +192,13 @@ export function sourceNodeContent(node: any, prepared: ReturnType<typeof prepare
             }
             const body = bodyLines.join('\n').trimEnd();
             node.c = children;
-            return { text: (title + (body ? '\n' + body : '')).trim(), stableId, foldedId: fold?.[1] || '', note, startLine:start, endLine:end };
+            return { text: (title + (body ? '\n' + body : '')).trim(), stableId, foldedId: fold?.[1] || '', raw, note, startLine:start, endLine:end };
         }
     }
-    if (node.t !== 'list_item' || start === undefined) return { text: node.v, stableId, foldedId: '', note };
+    if (node.t !== 'list_item' || start === undefined) return { text: node.v, stableId, foldedId: '', raw, note };
     const first = prepared.lines[start];
     const match = /^(\s*)(?:[-*+]|\d+\.)\s?(.*)$/.exec(first);
-    if (!match) return { text: node.v, stableId, foldedId: '', note };
+    if (!match) return { text: node.v, stableId, foldedId: '', raw, note };
     const children = (node.c || []).filter((child: any) => ['list_item', 'heading'].includes(child.t));
     // Markmap can shorten a list item's source range to its first paragraph.
     // Read indented continuation blocks until the next structural sibling/child.
@@ -196,5 +221,5 @@ export function sourceNodeContent(node: any, prepared: ReturnType<typeof prepare
         parts.push(line.startsWith(indent) ? line.slice(indent.length) : line.trim() ? line : '');
     }
     node.c = children;
-    return { text: parts.join('\n').trim(), stableId, foldedId: fold?.[1] || '', note, startLine:start, endLine:end };
+    return { text: parts.join('\n').trim(), stableId, foldedId: fold?.[1] || '', raw, note, startLine:start, endLine:end };
 }

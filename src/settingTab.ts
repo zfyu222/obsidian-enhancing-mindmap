@@ -188,6 +188,17 @@ export class MindMapSettingsTab extends PluginSettingTab {
                 }),
             );
 
+        new Setting(containerEl)
+            .setName(t('Keep raw Markdown in nodes'))
+            .setDesc(t('Keep raw Markdown in nodes desc'))
+            .addToggle((toggle) =>
+                toggle
+                    .setValue(!!this.plugin.settings.keepRawNodeMarkdown).onChange((value) => {
+                        this.plugin.settings.keepRawNodeMarkdown = value;
+                        void this.plugin.saveSettings(false);
+                }),
+            );
+
 
 
 

@@ -40,7 +40,7 @@ test('grafts render projections without adding real children and survive Markdow
  const raw=map.getMarkdown();assert.equal((raw.match(/- A1/g)||[]).length,1);assert.ok(raw.includes('mm:node'));assert.ok(!raw.includes('virtual:'));
  const parsed=model.extractGrafts(raw);assert.deepEqual(json(parsed.entries),json(map.grafts.items.map(({id,source,target})=>({id,source,target}))));
  const parser=require('../src/markmapLib/markmap-lib/dist/browser/index.js');
- const styles=load('src/nodeStyles.ts'),nodeNote=load('src/mindmap/node-note.ts'),markdown=load('src/summary/markdown.ts',{'../nodeStyles':styles,'../mindmap/node-note':nodeNote});
+ const styles=load('src/nodeStyles.ts'),nodeNote=load('src/mindmap/node-note.ts'),rawNode=load('src/mindmap/raw-node.ts'),markdown=load('src/summary/markdown.ts',{'../nodeStyles':styles,'../mindmap/node-note':nodeNote,'../mindmap/raw-node':rawNode});
  const View=load('src/MindMapView.ts',{obsidian:{TextFileView:class{}},'./summary/markdown':markdown,'./nodeStyles':styles,'./markmapLib/markmap-lib':parser}).MindMapView;
  const tree=View.prototype.mdToData.call({},parsed.main);
  assert.equal(tree.children[0].id,a.getId());assert.equal(tree.children[1].id,b.getId());

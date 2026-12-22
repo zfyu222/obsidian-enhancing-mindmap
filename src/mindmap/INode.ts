@@ -24,6 +24,7 @@ interface INode {
     id: string;
     text: string;
     note?: string;
+    raw?: boolean;
     pid?:string;
     mdText?:string;
     isRoot?:Boolean;
@@ -50,6 +51,7 @@ export class INodeData implements INode{
     id:string;
     text:string;
     note?:string;
+    raw?:boolean;
     pid?:string;
     mdText?:string;
     isRoot?:Boolean;
@@ -159,6 +161,12 @@ export default class Node {
         if (clean) this.data.note = clean;
         else delete this.data.note;
         this.refreshNoteIndicator();
+    }
+
+    setRaw(raw: boolean){
+        if (raw) this.data.raw = true;
+        else delete this.data.raw;
+        this.containEl.classList.toggle('mm-node-raw', !!raw);
     }
 
     parseText(){

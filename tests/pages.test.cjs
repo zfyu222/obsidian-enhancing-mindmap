@@ -4,7 +4,8 @@ function load(file,deps={}){const module={exports:{}};vm.runInNewContext(ts.tran
 const styles=load('src/nodeStyles.ts');
 const model=load('src/pages/model.ts');
 const nodeNote=load('src/mindmap/node-note.ts');
-const serialize=load('src/pages/serialize.ts',{'../nodeStyles':styles,'../mindmap/node-note':nodeNote});
+const rawNode=load('src/mindmap/raw-node.ts');
+const serialize=load('src/pages/serialize.ts',{'../nodeStyles':styles,'../mindmap/node-note':nodeNote,'../mindmap/raw-node':rawNode});
 
 const marker=(id,name)=>`<!-- mm:page {"id":"${id}","name":"${name}"} -->`;
 

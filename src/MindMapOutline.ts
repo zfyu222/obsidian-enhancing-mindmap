@@ -39,7 +39,8 @@ const icons = {
   sibling: '<path d="M5 6h9M5 12h7m5 2v8m-4-4h8"/>',
   edit: '<path d="m15 5 4 4M4 20l5-1L21 7a2 2 0 0 0-4-4L5 15l-1 5Z"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
-  fold: '<path d="m9 5 7 7-7 7"/>'
+  fold: '<path d="m9 5 7 7-7 7"/>',
+  fulltext: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>'
 };
 
 const draftLabels: Record<DraftAction, Label> = {
@@ -60,10 +61,17 @@ export default class MindMapOutline {
   private drop?: OutlineDrop;
   private dragFrame?: number;
   private draft?: { node: INode; action: DraftAction; importingImages?: boolean };
+  private fulltextActive = false;
+  private fulltextOriginal = '';
   private readonly doc: Document;
   private readonly win: Window;
   private readonly renderer: Component;
   private readonly list: HTMLElement;
+  private readonly fulltextPanel: HTMLElement;
+  private readonly fulltextInput: HTMLTextAreaElement;
+  private readonly fulltextButton: HTMLButtonElement;
+  private readonly fulltextApplyButton: HTMLButtonElement;
+  private readonly footer: HTMLElement;
   private readonly breadcrumb: HTMLElement;
   private readonly scopeTitle: HTMLElement;
   private readonly selectionTitle: HTMLElement;
@@ -94,6 +102,7 @@ export default class MindMapOutline {
     const current = this.make('span', 'mm-outline-current-mode', mode);
     current.textContent = t('Outline view');
     this.button(mode, 'canvas', 'Map canvas', showCanvas, 'Map canvas');
+    this.fulltextButton = this.button(mode, 'fulltext', 'Full text edit', () => this.toggleFullText(), 'Full text edit');
     const history = this.make('div', 'mm-outline-history', header);
     this.undoButton = this.button(history, 'undo', 'Undo', () => this.history(false));
     this.redoButton = this.button(history, 'redo', 'Redo', () => this.history(true));
@@ -125,7 +134,25 @@ export default class MindMapOutline {
       if (this.drag?.touch) event.preventDefault();
     });
     this.win.addEventListener('blur', this.cancelDrag);
-    const footer = this.make('div', 'mm-outline-footer', this.element);
+    this.fulltextPanel = this.make('div', 'mm-outline-fulltext', this.element);
+    this.fulltextPanel.hidden = true;
+    const fulltextHint = this.make('div', 'mm-outline-fulltext-hint', this.fulltextPanel);
+    fulltextHint.textContent = t('Full text edit hint');
+    this.fulltextInput = this.make('textarea', 'mm-outline-fulltext-input', this.fulltextPanel);
+    this.fulltextInput.spellcheck = false;
+    this.fulltextInput.setAttribute('aria-label', t('Full text edit'));
+    this.fulltextInput.addEventListener('compositionstart', () => { this.composing = true; });
+    this.fulltextInput.addEventListener('compositionend', () => { this.composing = false; });
+    const fulltextActions = this.make('div', 'mm-outline-fulltext-actions', this.fulltextPanel);
+    const fulltextCancel = this.make('button', '', fulltextActions);
+    fulltextCancel.type = 'button';
+    fulltextCancel.textContent = t('Cancel');
+    fulltextCancel.addEventListener('click', () => { if (!this.composing) this.closeFullText(true); });
+    this.fulltextApplyButton = this.make('button', 'mm-outline-save', fulltextActions);
+    this.fulltextApplyButton.type = 'button';
+    this.fulltextApplyButton.textContent = t('Apply full text');
+    this.fulltextApplyButton.addEventListener('click', () => this.applyFullText());
+    const footer = this.footer = this.make('div', 'mm-outline-footer', this.element);
     this.actions = this.make('div', 'mm-outline-dock', footer);
     this.selectionTitle = this.make('div', 'mm-outline-selection mm-outline-truncate', this.actions);
     const controls = this.make('div', 'mm-outline-controls', this.actions);
@@ -229,8 +256,10 @@ export default class MindMapOutline {
     const history = this.map.exec.history;
     const changed = !!this.draft && (this.draft.action === 'edit' ?
       this.input.value !== this.draft.node.data.text : !!this.input.value.trim());
-    this.undoButton.disabled = !history.canUndo() && !changed;
-    this.redoButton.disabled = !history.canRedo() || changed;
+    this.undoButton.disabled = this.fulltextActive || (!history.canUndo() && !changed);
+    this.redoButton.disabled = this.fulltextActive || (!history.canRedo() || changed);
+    this.fulltextButton.setAttribute('aria-pressed', String(this.fulltextActive));
+    this.fulltextButton.disabled = !this.map.root;
     this.childButton.disabled = !node;
     this.siblingButton.disabled = !this.siblingsAllowed(node);
     this.editButton.disabled = !node;
@@ -377,6 +406,54 @@ export default class MindMapOutline {
     this.reveal();
   }
 
+  private toggleFullText() {
+    if (this.fulltextActive) this.closeFullText(true);
+    else this.openFullText();
+  }
+
+  private openFullText() {
+    if (this.composing || !this.map.root) return;
+    this.cancelDrag();
+    this.commit();
+    this.fulltextOriginal = this.view.getActivePageMarkdown();
+    this.fulltextInput.value = this.fulltextOriginal;
+    this.fulltextActive = true;
+    this.list.hidden = true;
+    this.breadcrumb.hidden = true;
+    this.footer.hidden = true;
+    this.fulltextPanel.hidden = false;
+    this.updateControls();
+    this.fulltextInput.focus({ preventScroll: true });
+    this.fulltextInput.setSelectionRange(0, 0);
+  }
+
+  private closeFullText(focus = false) {
+    if (!this.fulltextActive) return;
+    this.fulltextActive = false;
+    this.composing = false;
+    this.fulltextPanel.hidden = true;
+    this.list.hidden = false;
+    this.footer.hidden = false;
+    this.render();
+    if (focus) this.rows.get(this.selected())?.element.focus({ preventScroll: true });
+  }
+
+  private applyFullText() {
+    if (this.composing || !this.fulltextActive) return;
+    const text = this.fulltextInput.value;
+    if (text === this.fulltextOriginal) {
+      this.closeFullText(true);
+      return;
+    }
+    const result = this.view.applyFullTextMarkdown(text);
+    if (!result.ok) {
+      new Notice(result.error || t('Save fail'));
+      this.fulltextInput.focus({ preventScroll: true });
+      return;
+    }
+    new Notice(t('Outline applied'));
+  }
+
   private keydown = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && this.drag) {
       this.cancelDrag();
@@ -387,6 +464,18 @@ export default class MindMapOutline {
     if (this.composing || event.isComposing || event.keyCode === 229) return;
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
+    if (this.fulltextActive) {
+      if (key === 'escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.closeFullText(true);
+      } else if (key === 'enter' && mod) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.applyFullText();
+      }
+      return;
+    }
     if (mod && !event.altKey && (key === 'z' || (key === 'y' && !event.shiftKey))) {
       event.preventDefault();
       event.stopPropagation();
@@ -646,7 +735,7 @@ export default class MindMapOutline {
   }
 
   render() {
-    if (!this.active || !this.map.root) return;
+    if (!this.active || !this.map.root || this.fulltextActive) return;
     if (this.scope && this.map.getNodeById(this.scope.getId()) !== this.scope) this.scope = undefined;
     this.breadcrumb.hidden = !this.scope;
     this.scopeTitle.textContent = this.scope ? this.title(this.scope) : '';

@@ -11,7 +11,7 @@ function load(file, dependencies = {}) {
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
     }).outputText;
     vm.runInNewContext(code, { module, exports: module.exports,
-        require: id => id.endsWith("nodeStyles") ? load("src/nodeStyles.ts") : id.endsWith("node-note") ? load("src/mindmap/node-note.ts") : dependencies[id] || {}, console,
+        require: id => id.endsWith("nodeStyles") ? load("src/nodeStyles.ts") : id.endsWith("node-note") ? load("src/mindmap/node-note.ts") : id.endsWith("raw-node") ? load("src/mindmap/raw-node.ts") : dependencies[id] || {}, console,
         setTimeout, clearTimeout, document: { createElement: () => ({ style: {} }) }, window: {} });
     return module.exports;
 }

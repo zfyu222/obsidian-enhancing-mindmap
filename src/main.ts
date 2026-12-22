@@ -1371,6 +1371,7 @@ export default class MindMapPlugin extends Plugin {
         const changed = map.setting.viewHistoryIdleSeconds !== options.viewHistoryIdleSeconds || map.setting.viewHistoryDistancePercent !== options.viewHistoryDistancePercent;
         Object.assign(map.setting, options);
         if (changed) map.viewHistory?.settingsChanged();
+        map.setting.keepRawNodeMarkdown = !!this.settings.keepRawNodeMarkdown;
         if (refreshStyles) { map.setting.defaultNodeStyle = this.settings.defaultNodeStyle; map.setting.nodeStylePresets = this.settings.nodeStylePresets; map.refreshNodeStyles(); }
       }
     });
@@ -1450,7 +1451,7 @@ export default class MindMapPlugin extends Plugin {
       this.app.metadataCache.on("changed", (file) => {
         this.app.workspace.getLeavesOfType(mindmapViewType).forEach((leaf) => {
           const view = leaf.view as MindMapView;
-          view.onFileMetadataChange(file);
+          if (view?.file === file) view.onFileMetadataChange(file);
         });
       })
     );

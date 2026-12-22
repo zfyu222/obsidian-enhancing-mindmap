@@ -61,13 +61,14 @@ export function readNoteBlockAt(lines: string[], startIndex: number): { note?: s
  * Note lines are blanked in Markmap's input so line numbers stay aligned without
  * turning note headings/lists into child mind map nodes.
  */
-export function extractMainNotes(lines: string[]): { notes: Map<number, string>; noteLines: Set<number> } {
+export function extractMainNotes(lines: string[], skipLines?: Set<number>): { notes: Map<number, string>; noteLines: Set<number> } {
     const notes = new Map<number, string>();
     const noteLines = new Set<number>();
     let fence: { char: string; len: number } | null = null;
     let owner = -1;
     let ownerHasNote = false;
     for (let i = 0; i < lines.length; i++) {
+        if (skipLines?.has(i)) continue;
         const line = lines[i];
         if (!fence && owner >= 0 && !ownerHasNote) {
             const block = readNoteBlockAt(lines, i);

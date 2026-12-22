@@ -1,13 +1,26 @@
+import { Notice } from 'obsidian';
 import { t } from '../lang/helpers';
 import { styleClipboard } from './style-clipboard';
 import { copyInlineTextStyle, pasteInlineTextStyle } from './text-presets';
 
 type EditorRange = {text: string; start: number; end: number};
 
+const NODE_ICONS = ['⭐', '🔥', '💡', '✅', '❌', '⚠️', '❓', '📌', '🎯', '🚀', '📊', '📝', '🔗', '⏰', '🏷️', '👍'];
+const CODE_LANGUAGES: Array<[string, string]> = [
+    ['Plain text', ''],
+    ['Markdown', 'markdown'],
+    ['JavaScript', 'javascript'],
+    ['TypeScript', 'typescript'],
+    ['Python', 'python'],
+    ['Bash', 'bash'],
+    ['JSON', 'json'],
+    ['SQL', 'sql']
+];
+
 export function formatSelection(text: string, start: number, end: number, style: string) {
     if (start < 0 || end > text.length || start >= end) return null;
     let before = text.slice(0, start), selected = text.slice(start, end), after = text.slice(end);
-    const markers: Record<string, string> = { bold: '**', italic: '*', strike: '~~', highlight: '==' };
+    const markers: Record<string, string> = { bold: '**', italic: '*', strike: '~~', highlight: '==', inlineCode: '`' };
     const marker = markers[style];
     if (marker) {
         // Markdown emphasis cannot open/close against whitespace.
@@ -125,11 +138,86 @@ export function copyEditorStyle(map: any, node: any, saved: EditorRange) {
     return true;
 }
 
+export function applyWholeNodeStyle(map: any, node: any, style: string) {
+    if (map.isComposing || map.getNodeById(node.getId()) !== node) return false;
+    const source = map.grafts?.original(node) || node;
+    const text = source.data.text || '';
+    if (!text.trim()) return false;
+    const result = formatSelection(text, 0, text.length, style);
+    if (!result || result.text === text) return false;
+    map.finishEditingForHistory();
+    map.execute('changeNodeText', { node: source, oldText: text, text: result.text.trim() });
+    map.setSelectedNodes([node], node, false);
+    return true;
+}
+
+export function insertNodeSnippet(
+    map: any,
+    node: any,
+    snippet: string,
+    options: { mode?: 'append' | 'toggle-prefix'; focusEdit?: boolean } = {}
+) {
+    if (map.isComposing || map.getNodeById(node.getId()) !== node) return false;
+    const source = map.grafts?.original(node) || node;
+    const oldText = source.data.text || '';
+    let next: string;
+    if (options.mode === 'toggle-prefix') {
+        next = oldText.startsWith(snippet) ? oldText.slice(snippet.length).trimStart() : (oldText ? snippet + oldText : snippet.trimEnd());
+    } else {
+        next = oldText.trim() ? `${oldText}\n${snippet}` : snippet;
+    }
+    if (next === oldText) return false;
+    map.finishEditingForHistory();
+    map.execute('changeNodeText', { node: source, oldText, text: next });
+    map.setSelectedNodes([node], node, false);
+    if (options.focusEdit) {
+        setTimeout(() => {
+            if (map.getNodeById(node.getId()) === node && !map.editNode?.data.isEdit) {
+                node.edit();
+                map.editNode = node;
+            }
+        }, 0);
+    }
+    return true;
+}
+
+function insertNodeImages(map: any, node: any) {
+    const view = map.view;
+    if (!view?.pickImages || !view?.saveImageAttachment) return;
+    const source = map.grafts?.original(node) || node;
+    view.pickImages(async (files: File[]) => {
+        if (!files.length || map.getNodeById(source.getId()) !== source) return;
+        try {
+            const embeds: string[] = [];
+            for (const file of files) {
+                if (map.getNodeById(source.getId()) !== source) return;
+                embeds.push(await view.saveImageAttachment(file));
+            }
+            if (!embeds.length || map.getNodeById(source.getId()) !== source) return;
+            insertNodeSnippet(map, source, embeds.join('\n'));
+        } catch (_) {
+            new Notice(t('Unable to save image attachment'));
+        }
+    });
+}
+
 export default class TextFormatMenu {
     element?: HTMLElement;
+    private submenus: HTMLElement[] = [];
     private cleanup?: () => void;
     constructor(private map: any) {}
-    close() { this.cleanup?.(); this.cleanup = undefined; this.element?.remove(); this.element = undefined; }
+    closeSubmenus(fromLevel = 0) {
+        while (this.submenus.length > fromLevel) {
+            this.submenus.pop()?.remove();
+        }
+    }
+    close() {
+        this.closeSubmenus(0);
+        this.cleanup?.();
+        this.cleanup = undefined;
+        this.element?.remove();
+        this.element = undefined;
+    }
     show(event: MouseEvent): boolean {
         this.close();
         const element = (event.target as Element)?.closest?.('.mm-node');
@@ -141,20 +229,111 @@ export default class TextFormatMenu {
         const doc: Document = node.contentEl.ownerDocument, menu = doc.createElement('div');
         menu.className = 'mm-text-format-menu'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', t(saved ? 'Text format' : 'Outline node actions'));
         this.element = menu;
-        const action = (label: string, run: () => void, disabled = false) => {
+        const addAction = (parent: HTMLElement, label: string, run: () => void, disabled = false) => {
             const el = doc.createElement('button'); el.type = 'button'; el.textContent = label;
             el.disabled = disabled; el.setAttribute('role', 'menuitem');
             el.addEventListener('mousedown', e => e.preventDefault());
             el.addEventListener('click', () => { this.close(); run(); });
-            menu.appendChild(el);
+            parent.appendChild(el);
             return el;
+        };
+        const action = (label: string, run: () => void, disabled = false) => addAction(menu, label, run, disabled);
+        const addSeparator = (parent: HTMLElement) => { parent.appendChild(doc.createElement('div')).className = 'mm-text-format-separator'; };
+        const addSubmenu = (parent: HTMLElement, level: number, label: string, build: (submenu: HTMLElement) => void) => {
+            const trigger = doc.createElement('button');
+            trigger.type = 'button';
+            trigger.className = 'mm-menu-submenu-trigger';
+            trigger.setAttribute('role', 'menuitem');
+            trigger.setAttribute('aria-haspopup', 'menu');
+            const title = doc.createElement('span'); title.textContent = label;
+            const arrow = doc.createElement('span'); arrow.className = 'mm-menu-arrow'; arrow.textContent = '▸';
+            trigger.append(title, arrow);
+            const open = () => {
+                this.closeSubmenus(level);
+                const sub = doc.createElement('div');
+                sub.className = 'mm-text-format-menu mm-text-format-submenu';
+                sub.setAttribute('role', 'menu');
+                sub.setAttribute('aria-label', label);
+                build(sub);
+                doc.body.appendChild(sub);
+                this.submenus[level] = sub;
+                const rect = trigger.getBoundingClientRect();
+                const bounds = sub.getBoundingClientRect();
+                const vw = doc.documentElement.clientWidth, vh = doc.documentElement.clientHeight;
+                let left = rect.right + 2;
+                if (left + bounds.width > vw - 4) left = Math.max(4, rect.left - bounds.width - 2);
+                const top = Math.max(4, Math.min(rect.top - 5, vh - bounds.height - 4));
+                sub.style.left = `${left}px`;
+                sub.style.top = `${top}px`;
+            };
+            trigger.addEventListener('mousedown', e => e.preventDefault());
+            trigger.addEventListener('mouseenter', open);
+            trigger.addEventListener('click', e => { e.stopPropagation(); open(); });
+            parent.appendChild(trigger);
+            return trigger;
+        };
+        const buildFormatItems = (parent: HTMLElement, applyStyle: (style: string) => void) => {
+            const button = (id: string, label: string, style: string, color?: string) => {
+                const el = addAction(parent, label, () => applyStyle(style));
+                el.dataset.format = id;
+                if (color) { el.style.setProperty('--mm-swatch', color); el.classList.add('mm-text-color'); }
+            };
+            button('bold', t('Bold'), 'bold');
+            button('italic', t('Italic'), 'italic');
+            button('underline', t('Underline'), 'underline');
+            button('strike', t('Strikethrough'), 'strike');
+            button('highlight', t('Highlight'), 'highlight');
+            button('inlineCode', t('Inline code'), 'inlineCode');
+            addSeparator(parent);
+            [['Red', '#e53935'], ['Orange', '#fb8c00'], ['Yellow', '#fbc02d'], ['Green', '#43a047'], ['Blue', '#1e88e5'], ['Purple', '#8e24aa']]
+                .forEach(([label, color]) => button(color, t(label as any), color, color));
+            button('default', t('Default text color'), 'default');
+            const custom = doc.createElement('label'); custom.className = 'mm-text-custom-color'; custom.textContent = t('Custom text color');
+            const picker = doc.createElement('input'); picker.type = 'color'; picker.value = '#1e88e5'; picker.setAttribute('aria-label', t('Custom text color'));
+            picker.addEventListener('change', () => { this.close(); applyStyle(picker.value); });
+            custom.appendChild(picker); parent.appendChild(custom);
+        };
+        const buildInsertItems = (parent: HTMLElement) => {
+            const target = this.map.grafts?.original(node) || node;
+            addAction(parent, t('Insert Markdown block'), () => insertNodeSnippet(this.map, target, '```markdown\n\n```', { focusEdit: true }));
+            addSubmenu(parent, 1, t('Insert code block'), codeMenu => {
+                for (const [label, lang] of CODE_LANGUAGES) {
+                    addAction(codeMenu, label, () => insertNodeSnippet(this.map, target, `\`\`\`${lang}\n\n\`\`\``, { focusEdit: true }));
+                }
+            });
+            addAction(parent, t('Inline code'), () => insertNodeSnippet(this.map, target, '`code`', { focusEdit: true }));
+            addAction(parent, t('Insert table'), () => insertNodeSnippet(this.map, target, '| Col 1 | Col 2 |\n| --- | --- |\n|  |  |', { focusEdit: true }));
+            addAction(parent, t('Insert quote'), () => insertNodeSnippet(this.map, target, '> ', { mode: 'toggle-prefix', focusEdit: true }));
+            addAction(parent, t('Insert formula'), () => insertNodeSnippet(this.map, target, '$$\n\n$$', { focusEdit: true }));
+            addAction(parent, t('Insert link'), () => insertNodeSnippet(this.map, target, '[text](https://)', { focusEdit: true }));
+            addAction(parent, t('Insert internal link'), () => insertNodeSnippet(this.map, target, '[[]]', { focusEdit: true }));
+            addSeparator(parent);
+            addAction(parent, t('Insert images'), () => insertNodeImages(this.map, target), !this.map.view?.pickImages);
+            addSubmenu(parent, 1, t('Insert icon'), iconMenu => {
+                const grid = doc.createElement('div');
+                grid.className = 'mm-icon-grid';
+                for (const icon of NODE_ICONS) {
+                    const btn = doc.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'mm-icon-grid-item';
+                    btn.textContent = icon;
+                    btn.title = icon;
+                    btn.addEventListener('mousedown', e => e.preventDefault());
+                    btn.addEventListener('click', () => {
+                        this.close();
+                        insertNodeSnippet(this.map, target, `${icon} `, { mode: 'toggle-prefix' });
+                    });
+                    grid.appendChild(btn);
+                }
+                iconMenu.appendChild(grid);
+            });
         };
         if (!saved) {
             const selected = this.map.getSelectedNodes();
             const targets = selected.includes(node) ? selected : [node];
             this.map.finishEditingForHistory();
             this.map.setSelectedNodes(targets, node, false);
-            const separator = () => menu.appendChild(doc.createElement('div')).className = 'mm-text-format-separator';
+            const separator = () => addSeparator(menu);
             const roots = this.map.getSelectedRoots();
             action(t('Copy node'), () => void this.map.copyToClipboard());
             action(t('Cut node'), () => void this.map.cutSelectedNodes(),
@@ -173,6 +352,12 @@ export default class TextFormatMenu {
                 const hasNote = !!node.data.note;
                 action(t(hasNote ? 'Edit note' : 'Add note'), () => this.map.openNodeNote?.(node, hasNote ? 'preview' : 'edit'));
                 if (hasNote) action(t('Delete note'), () => this.map.deleteNodeNote?.(node));
+                separator();
+                addSubmenu(menu, 0, t('Text format'), formatMenu => buildFormatItems(formatMenu, style => applyWholeNodeStyle(this.map, node, style)));
+                addSubmenu(menu, 0, t('Insert content'), buildInsertItems);
+                const source = this.map.grafts?.original(node) || node;
+                const isRaw = !!source.data.raw;
+                action(`${isRaw ? '✓ ' : ''}${t('Keep raw Markdown')}`, () => this.map.setNodeRaw?.(node, !isRaw));
             }
             separator();
             action(t('Copy style'), () => this.map.copyNodeStyle(node));
@@ -189,29 +374,17 @@ export default class TextFormatMenu {
                 action(t('Paste style'), () => {
                     if (textStyle) applyEditorStyle(this.map, node, saved, (text, start, end) => pasteInlineTextStyle(text, start, end, textStyle));
                 }, !textStyle || spaceOnly);
-                const button = (id: string, label: string, style: string, color?: string) => {
-                    const el = action(label, () => applyEditorStyle(this.map, node, saved, style));
-                    el.dataset.format = id;
-                    if (color) { el.style.setProperty('--mm-swatch', color); el.classList.add('mm-text-color'); }
-                };
-                button('bold', t('Bold'), 'bold'); button('italic', t('Italic'), 'italic');
-                button('strike', t('Strikethrough'), 'strike'); button('highlight', t('Highlight'), 'highlight');
-                const separator = doc.createElement('div'); separator.className = 'mm-text-format-separator'; menu.appendChild(separator);
-                [['Red', '#e53935'], ['Orange', '#fb8c00'], ['Yellow', '#fbc02d'], ['Green', '#43a047'], ['Blue', '#1e88e5'], ['Purple', '#8e24aa']].forEach(([label, color]) => button(color, t(label as any), color, color));
-                button('default', t('Default text color'), 'default');
-                const custom = doc.createElement('label'); custom.className = 'mm-text-custom-color'; custom.textContent = t('Custom text color');
-                const picker = doc.createElement('input'); picker.type = 'color'; picker.value = '#1e88e5'; picker.setAttribute('aria-label', t('Custom text color'));
-                picker.addEventListener('change', () => { this.close(); applyEditorStyle(this.map, node, saved, picker.value); });
-                custom.appendChild(picker); menu.appendChild(custom);
+                buildFormatItems(menu, style => applyEditorStyle(this.map, node, saved, style));
             }
         }
         doc.body.appendChild(menu);
         const bounds = menu.getBoundingClientRect();
         menu.style.left = Math.max(4, Math.min(event.clientX, doc.documentElement.clientWidth - bounds.width - 4)) + 'px';
         menu.style.top = Math.max(4, Math.min(event.clientY, doc.documentElement.clientHeight - bounds.height - 4)) + 'px';
-        const outside = (e: MouseEvent) => { if (!menu.contains(e.target as Node)) this.close(); };
+        const contains = (target: Node) => menu.contains(target) || this.submenus.some(sub => sub.contains(target));
+        const outside = (e: MouseEvent) => { if (!contains(e.target as Node)) this.close(); };
         const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.close(); node.contentEl.focus(); } };
-        const scroll = (e: Event) => { if (!menu.contains(e.target as Node)) this.close(); };
+        const scroll = (e: Event) => { if (!contains(e.target as Node)) this.close(); };
         doc.addEventListener('mousedown', outside, true); doc.addEventListener('keydown', escape, true);
         doc.addEventListener('scroll', scroll, true);
         this.cleanup = () => { doc.removeEventListener('mousedown', outside, true); doc.removeEventListener('keydown', escape, true); doc.removeEventListener('scroll', scroll, true); };
