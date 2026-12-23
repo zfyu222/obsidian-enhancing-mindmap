@@ -69,10 +69,6 @@ export default class MindMapToolbar {
       const open = !!map.iconPanel?.isOpen;
       this.buttons.iconPanel.setAttribute('aria-pressed', String(open));
     }
-    if (this.buttons.viewBack) {
-      this.buttons.viewBack.disabled = !ready || !map.viewHistory?.canBack;
-      this.buttons.viewForward.disabled = !ready || !map.viewHistory?.canForward;
-    }
     if (this.buttons.search) this.buttons.search.disabled = !ready;
     if (this.buttons.exportImage) this.buttons.exportImage.disabled = !ready;
     // Keep compatibility refs for bottom status bar if callers access zoom buttons
@@ -116,9 +112,8 @@ export default class MindMapToolbar {
       panel: '<path d="M4 6h16M4 12h16M4 18h10"/><circle cx="17" cy="18" r="2"/>',
       iconPanel: '<circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1" fill="currentColor"/><circle cx="15" cy="10" r="1" fill="currentColor"/><path d="M8.5 14.2c1 1.3 2.2 1.8 3.5 1.8s2.5-.5 3.5-1.8"/>',
       exportImage: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.3"/><path d="m3 17 5.5-5.5 4 4 2.5-2.5 6 5"/>',
-      viewBack: '<path d="m14 6-6 6 6 6"/>',
-      viewForward: '<path d="m10 6 6 6-6 6"/>',
       search: '<circle cx="11" cy="11" r="6.5"/><path d="m19.5 19.5-3.5-3.5"/>',
+      fit: '<rect x="4" y="4" width="16" height="16" rx="2.5" stroke-dasharray="3 2"/><circle cx="12" cy="12" r="2.2"/>',
       shortcuts: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.8 2.1c-.8.5-1.3 1-1.3 1.9M12 17h.01"/>'
     };
 
@@ -208,17 +203,16 @@ export default class MindMapToolbar {
     button('panel', t('Format'), t('Toggle mind map panel'), () => map.view?.panel?.toggle(), { labeled: true });
     sep();
 
-    // Group 5: Generate Image / Export & Find/Replace
+    // Group 5: Generate Image / Export, Fit & Find/Replace
     button('exportImage', t('Export image'), t('Export map'), event => map.view?.showImageExportMenu(event), { labeled: true });
+    button('fit', t('Fit map to viewport'), `${t('Fit map to viewport')} (Shift+1)`, () => map.fitToViewport(), { labeled: true });
     button('search', t('Find and replace in map'), `${t('Find and replace in map')} (⌘F / Ctrl+F)`, () => map.searchBar?.open(true), { labeled: true });
 
-    // Spacer -> Right-aligned utility controls (View History, Shortcuts)
+    // Spacer -> Right-aligned utility controls (Shortcuts)
     const spacer = document.createElement('div');
     spacer.className = 'mm-toolbar-spacer';
     this.element.appendChild(spacer);
 
-    button('viewBack', t('Previous viewing position'), t('Previous viewing position'), () => map.viewHistory?.go(-1));
-    button('viewForward', t('Next viewing position'), t('Next viewing position'), () => map.viewHistory?.go(1));
     button('shortcuts', t('Keyboard shortcuts'), `${t('Keyboard shortcuts')} (?)`, () => map.shortcutsModal?.toggle());
 
     map.viewHistory = new ViewHistory(map);

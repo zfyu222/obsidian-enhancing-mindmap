@@ -400,4 +400,9 @@ export default {
     'Expand or collapse to level N': '展开 / 收缩主题到 N 级',
     'Fullscreen mode': '全屏模式',
     'Zoom presets': '选择缩放百分比',
+    'Canvas controls': '画布控制',
+    'Visual structure': '导图结构',
+    'Recent mind maps': '打开最近的思维导图',
+    'Current': '当前',
+    'No other recent mind maps': '暂无其他最近打开的思维导图',
 };

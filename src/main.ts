@@ -1363,6 +1363,20 @@ export default class MindMapPlugin extends Plugin {
     return write;
   }
 
+  private recentSaveTimer: any = null;
+
+  recordRecentMindMap(path: string) {
+    if (!path || !this.settings) return;
+    const list = Array.isArray(this.settings.recentMindMaps) ? this.settings.recentMindMaps.filter(p => p && p !== path) : [];
+    list.unshift(path);
+    if (list.length > 20) list.length = 20;
+    this.settings.recentMindMaps = list;
+    clearTimeout(this.recentSaveTimer);
+    this.recentSaveTimer = setTimeout(() => {
+      void this.saveData(this.settings).catch(() => {});
+    }, 400);
+  }
+
   async saveSettings(refreshStyles = true) {
     await this.saveData(this.settings);
     this.app.workspace.getLeavesOfType(mindmapViewType).forEach(leaf => {

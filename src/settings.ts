@@ -19,4 +19,5 @@ export class MindMapSettings {
     strokeArray?:any[];
     focusOnMove:boolean;
     keepRawNodeMarkdown:boolean = true;
+    recentMindMaps?: string[];
 }

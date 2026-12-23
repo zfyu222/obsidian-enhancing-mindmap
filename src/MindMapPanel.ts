@@ -63,6 +63,7 @@ export default class MindMapPanel {
     private noteRenderSeq = 0;
     private edgeToggle?: HTMLButtonElement;
     private autoOpened = false;
+    private openedByClick = false;
     private userPinned = false;
     private activeTab: 'style' | 'canvas' = 'style';
     private styleTabBtn!: HTMLButtonElement;
@@ -70,10 +71,13 @@ export default class MindMapPanel {
     private stylePane!: HTMLElement;
     private canvasPane!: HTMLElement;
     private themeCards: HTMLButtonElement[] = [];
+    private layoutTiles: HTMLButtonElement[] = [];
     private lineStyleButtons: Record<BranchLineStyle, HTMLButtonElement> = {} as any;
     private rainbowToggle!: HTMLInputElement;
     private levelDisRange!: HTMLInputElement;
+    private levelDisValue!: HTMLElement;
     private nodeDisRange!: HTMLInputElement;
+    private nodeDisValue!: HTMLElement;
     constructor(private map: MindMap, host: HTMLElement, manage: () => void, private mobile = false) {
         this.doc = host.ownerDocument;
         this.element = document.createElement('aside'); this.element.className = 'mm-side-panel';
@@ -220,7 +224,7 @@ export default class MindMapPanel {
         // Capture the range before a number input or native color picker takes focus.
         this.element.addEventListener('pointerdown', this.captureRange, true);
         this.doc.addEventListener('selectionchange', this.selectionChange);
-        map.on('toolbarChange', this.update); map.on('mindMapChange', this.update); map.on('editStateChange', this.handleEditStateChange); map.on('canvasBlankClick', this.hide); map.on('iconPanelVisibilityChange', this.syncEdgeVisibility); map.appEl.addEventListener('input', this.selectionChange);
+        map.on('toolbarChange', this.update); map.on('mindMapChange', this.update); map.on('editStateChange', this.handleEditStateChange); map.on('nodeSelectClick', this.handleNodeSelectClick); map.on('canvasBlankClick', this.hide); map.on('iconPanelVisibilityChange', this.syncEdgeVisibility); map.appEl.addEventListener('input', this.selectionChange);
         this.syncToggleVisual();
         this.update();
     }
@@ -254,7 +258,21 @@ export default class MindMapPanel {
             card.type = 'button';
             card.className = 'mm-theme-card';
             card.dataset.themeId = def.id;
-            card.innerHTML = `<span class="mm-theme-preview" style="background:${def.previewBg}"><span class="mm-theme-dot" style="background:${def.previewRoot}"></span><span class="mm-theme-bar" style="background:${def.palette[0]}"></span><span class="mm-theme-bar" style="background:${def.palette[1] || def.palette[0]}"></span></span><span class="mm-theme-name">${t(def.labelKey as any)}</span>`;
+            const c1 = def.palette[0];
+            const c2 = def.palette[1] || c1;
+            const c3 = def.palette[2] || c1;
+            card.innerHTML =
+                `<span class="mm-theme-preview" style="background:${def.previewBg}">` +
+                `<svg viewBox="0 0 88 38" width="88" height="38" aria-hidden="true">` +
+                `<path d="M36 19 C48 19 48 9 58 9" fill="none" stroke="${c1}" stroke-width="2" stroke-linecap="round"/>` +
+                `<path d="M36 19 C48 19 48 19 58 19" fill="none" stroke="${c2}" stroke-width="2" stroke-linecap="round"/>` +
+                `<path d="M36 19 C48 19 48 29 58 29" fill="none" stroke="${c3}" stroke-width="2" stroke-linecap="round"/>` +
+                `<rect x="10" y="12" width="26" height="14" rx="5" fill="${def.previewRoot}"/>` +
+                `<rect x="58" y="6" width="20" height="6" rx="3" fill="${c1}" opacity="0.85"/>` +
+                `<rect x="58" y="16" width="20" height="6" rx="3" fill="${c2}" opacity="0.85"/>` +
+                `<rect x="58" y="26" width="20" height="6" rx="3" fill="${c3}" opacity="0.85"/>` +
+                `</svg></span>` +
+                `<span class="mm-theme-name">${t(def.labelKey as any)}</span>`;
             card.addEventListener('mousedown', e => e.preventDefault());
             card.addEventListener('click', () => {
                 if (this.pending || this.map.isComposing) return;
@@ -290,38 +308,53 @@ export default class MindMapPanel {
         section.appendChild(lineRow);
 
         const rainbowRow = this.doc.createElement('label');
-        rainbowRow.className = 'mm-panel-check-row';
+        rainbowRow.className = 'mm-panel-switch-row';
+        const rainbowText = this.doc.createElement('span');
+        rainbowText.textContent = t('Rainbow branches');
         this.rainbowToggle = this.doc.createElement('input');
         this.rainbowToggle.type = 'checkbox';
+        this.rainbowToggle.className = 'mm-switch-input';
         this.rainbowToggle.addEventListener('change', () => {
             if (this.pending || this.map.isComposing) return;
             this.map.setPageTheme?.({ rainbow: this.rainbowToggle.checked });
             this.update();
         });
-        rainbowRow.append(this.rainbowToggle, this.doc.createTextNode(t('Rainbow branches')));
+        rainbowRow.append(rainbowText, this.rainbowToggle);
         section.appendChild(rainbowRow);
 
         const makeSlider = (labelKey: string, min: number, max: number, defVal: number, prop: 'levelDis' | 'nodeDis') => {
-            const row = this.doc.createElement('label');
-            row.className = 'mm-panel-slider-row';
+            const row = this.doc.createElement('div');
+            row.className = 'mm-panel-slider-block';
+            const top = this.doc.createElement('div');
+            top.className = 'mm-panel-slider-top';
             const lbl = this.doc.createElement('span');
             lbl.textContent = t(labelKey as any);
+            const val = this.doc.createElement('span');
+            val.className = 'mm-panel-slider-val';
+            val.textContent = `${defVal}px`;
+            top.append(lbl, val);
             const range = this.doc.createElement('input');
             range.type = 'range';
             range.min = String(min);
             range.max = String(max);
             range.value = String(defVal);
+            range.addEventListener('input', () => { val.textContent = `${range.value}px`; });
             range.addEventListener('change', () => {
                 if (this.pending || this.map.isComposing) return;
+                val.textContent = `${range.value}px`;
                 this.map.setPageTheme?.({ [prop]: Number(range.value) });
                 this.update();
             });
-            row.append(lbl, range);
+            row.append(top, range);
             section.appendChild(row);
-            return range;
+            return { range, val };
         };
-        this.levelDisRange = makeSlider('Horizontal spacing', 24, 96, 40, 'levelDis');
-        this.nodeDisRange = makeSlider('Vertical spacing', 4, 40, 8, 'nodeDis');
+        const hSlider = makeSlider('Horizontal spacing', 24, 96, 40, 'levelDis');
+        const vSlider = makeSlider('Vertical spacing', 4, 40, 8, 'nodeDis');
+        this.levelDisRange = hSlider.range;
+        this.levelDisValue = hSlider.val;
+        this.nodeDisRange = vSlider.range;
+        this.nodeDisValue = vSlider.val;
         parent.appendChild(section);
     }
     private makeStyleAction(label: 'Copy style' | 'Paste style', run: () => void) {
@@ -402,8 +435,39 @@ export default class MindMapPanel {
 
     private layoutControls(parent: HTMLElement = this.canvasPane) {
         const section = this.doc.createElement('section'); section.className = 'mm-panel-card mm-panel-layout';
-        const heading = this.doc.createElement('h4'); heading.textContent = t('Mind map layout'); section.appendChild(heading);
+        const heading = this.doc.createElement('h4'); heading.textContent = t('Visual structure'); section.appendChild(heading);
+        const structIcons: Record<LayoutDirection, string> = {
+            mindmap: '<rect x="11" y="9" width="8" height="6" rx="1.5" fill="currentColor"/><path d="M11 12H5V6M11 12H5v6M19 12h6V6M19 12h6v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+            right: '<rect x="3" y="9" width="7" height="6" rx="1.5" fill="currentColor"/><path d="M10 12h6V5h8M16 12h8M16 12v7h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+            left: '<rect x="20" y="9" width="7" height="6" rx="1.5" fill="currentColor"/><path d="M20 12h-6V5H6M14 12H6M14 12v7H6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+            clockwise: '<circle cx="15" cy="12" r="3" fill="currentColor"/><path d="M15 4a8 8 0 1 1-6.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M6.5 4.5 8.5 7.5 5 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+            down: '<rect x="11" y="3" width="8" height="5" rx="1.5" fill="currentColor"/><path d="M15 8v4H6v7M15 12v7M15 12h9v7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+            timeline: '<path d="M4 12h22M10 12V6M16 12v6M22 12V6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="10" cy="12" r="2" fill="currentColor"/><circle cx="16" cy="12" r="2" fill="currentColor"/><circle cx="22" cy="12" r="2" fill="currentColor"/>',
+            fishbone: '<path d="M4 12h20M24 12l-4-4v8Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 12 6 5M16 12l-4-7M12 12l-4 7M18 12l-4 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>'
+        };
+        const tileGrid = this.doc.createElement('div');
+        tileGrid.className = 'mm-structure-grid';
+        this.layoutTiles = LAYOUT_DIRECTIONS.map(direct => {
+            const tile = this.doc.createElement('button');
+            tile.type = 'button';
+            tile.className = 'mm-structure-tile';
+            tile.dataset.direct = direct;
+            tile.innerHTML = `<svg viewBox="0 0 30 24" width="28" height="22" aria-hidden="true">${structIcons[direct]}</svg><span>${t(layoutDirectionLabelKey(direct))}</span>`;
+            tile.addEventListener('mousedown', e => e.preventDefault());
+            tile.addEventListener('click', () => {
+                if (this.pending || this.map.isComposing || this.map.layoutPreserved) return;
+                this.cancelFontSize();
+                this.map.setLayoutDirect(direct);
+                this.map.focusAfterHistory();
+                this.update();
+            });
+            tileGrid.appendChild(tile);
+            return tile;
+        });
+        section.appendChild(tileGrid);
+
         this.layoutSelect = this.doc.createElement('select');
+        this.layoutSelect.className = 'mm-layout-select-compact';
         this.layoutSelect.setAttribute('aria-label', t('Mind map layout direct'));
         this.layoutSelect.addEventListener('change', () => {
             if (this.pending || this.map.isComposing) return;
@@ -497,6 +561,7 @@ export default class MindMapPanel {
     hide = () => {
         if (this.element.hidden) return;
         this.autoOpened = false;
+        this.openedByClick = false;
         this.userPinned = false;
         this.element.hidden = true;
         this.cancelFontSize();
@@ -678,6 +743,11 @@ export default class MindMapPanel {
         for (const direct of LAYOUT_DIRECTIONS) layoutOption(direct, t(layoutDirectionLabelKey(direct)));
         this.layoutSelect.value = this.map.pageLayoutDirect || '';
         this.layoutSelect.disabled = !ready || composing || preservedLayout;
+        const effectiveDirect = this.map.pageLayoutDirect || defaultDirect;
+        this.layoutTiles.forEach(tile => {
+            tile.classList.toggle('is-active', tile.dataset.direct === effectiveDirect);
+            tile.disabled = !ready || composing || preservedLayout;
+        });
         this.layoutStatus.hidden = !preservedLayout;
         this.layoutStatus.textContent = preservedLayout ? t('Invalid layout data preserved') : '';
         this.expandAllButton.disabled = !ready || composing || !this.map.canExpandAllNodes();
@@ -702,11 +772,15 @@ export default class MindMapPanel {
             this.rainbowToggle.disabled = !ready || composing || !!this.map.themePreserved;
         }
         if (this.levelDisRange) {
-            this.levelDisRange.value = String(themeCfg.levelDis ?? 40);
+            const lv = themeCfg.levelDis ?? 40;
+            this.levelDisRange.value = String(lv);
+            if (this.levelDisValue) this.levelDisValue.textContent = `${lv}px`;
             this.levelDisRange.disabled = !ready || composing || !!this.map.themePreserved;
         }
         if (this.nodeDisRange) {
-            this.nodeDisRange.value = String(themeCfg.nodeDis ?? 8);
+            const nv = themeCfg.nodeDis ?? 8;
+            this.nodeDisRange.value = String(nv);
+            if (this.nodeDisValue) this.nodeDisValue.textContent = `${nv}px`;
             this.nodeDisRange.disabled = !ready || composing || !!this.map.themePreserved;
         }
         const nodes = ready ? this.map.getSelectedNodes() : [];
@@ -843,6 +917,18 @@ export default class MindMapPanel {
         }
         this.map.emit?.('panelVisibilityChange', !collapsed);
     }
+    private handleNodeSelectClick = () => {
+        if (this.mobile || this.pending || this.map.isComposing) return;
+        this.switchTab('style');
+        if (this.element.hidden) {
+            this.map.iconPanel?.hide?.();
+            this.element.hidden = false;
+            this.autoOpened = true;
+            this.openedByClick = true;
+            this.syncToggleVisual();
+        }
+        this.update();
+    };
     private handleEditStateChange = (event?: any) => {
         if (this.mobile || this.pending) return;
         const state = event && typeof event === 'object' && 'detail' in event ? event.detail : event;
@@ -853,10 +939,11 @@ export default class MindMapPanel {
                 this.map.iconPanel?.hide?.();
                 this.element.hidden = false;
                 this.autoOpened = true;
+                this.openedByClick = false;
                 this.syncToggleVisual();
                 this.update();
             }
-        } else if (this.autoOpened && !this.userPinned) {
+        } else if (this.autoOpened && !this.openedByClick && !this.userPinned) {
             this.autoOpened = false;
             this.element.hidden = true;
             this.cancelFontSize();
@@ -868,6 +955,7 @@ export default class MindMapPanel {
         if (opening) this.map.iconPanel?.hide?.();
         this.element.hidden = !opening;
         this.autoOpened = false;
+        this.openedByClick = false;
         this.userPinned = opening;
         if (!opening) this.cancelFontSize();
         this.syncToggleVisual();
@@ -876,6 +964,7 @@ export default class MindMapPanel {
     destroy() {
         if (this.updateKeywords) this.map.off('keywordHighlightsChange', this.updateKeywords);
         this.map.off('editStateChange', this.handleEditStateChange);
+        this.map.off('nodeSelectClick', this.handleNodeSelectClick);
         this.map.off('canvasBlankClick', this.hide);
         this.map.off('iconPanelVisibilityChange', this.syncEdgeVisibility);
         this.edgeToggle?.remove();

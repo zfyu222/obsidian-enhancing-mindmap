@@ -16,6 +16,7 @@ import MindMapSearchBar from './search-bar'
 import ShortcutsModal from './shortcuts-modal'
 import MindMapIconPanel from './icon-panel'
 import MindMapMinimap from './minimap'
+import MindMapStatusCapsule from './status-capsule'
 import { normalizeNodeNote } from './node-note'
 import { styleClipboard } from './style-clipboard';
 import Layout from './Layout'
@@ -127,6 +128,7 @@ export default class MindMap {
     shortcutsModal?: ShortcutsModal;
     iconPanel?: MindMapIconPanel;
     minimap?: MindMapMinimap;
+    statusCapsule?: MindMapStatusCapsule;
     private _dragPreviewSvg?: SVGGElement;
     private _dragTargetNode?: INode;
     private _dragAutoScrollRaf?: number;
@@ -1881,6 +1883,7 @@ export default class MindMap {
                 } else {
                     this.setSelectedNodes([node], node);
                 }
+                if (node) this.emit('nodeSelectClick', node);
                 this._menuDom.style.display = 'none';
             } else {
                 this.clearSelectNode();
@@ -2442,7 +2445,9 @@ export default class MindMap {
             }
             if (evt.target.closest('.mm-node') instanceof HTMLElement) {
                 var id = evt.target.closest('.mm-node').getAttribute('data-id');
-                this.setSelectedNodes([this.getNodeById(id)]);
+                const node = this.getNodeById(id);
+                this.setSelectedNodes([node]);
+                if (node) this.smoothCenterOnNode(node);
                 if (!this.editNode || (this.editNode && this.editNode != this.selectNode)) {
                     this.selectNode?.edit();
                     this.editNode = this.selectNode;
@@ -2453,13 +2458,66 @@ export default class MindMap {
     }
 
     appWheel(evt: WheelEvent) {
-        if (evt.defaultPrevented || !(evt.ctrlKey || evt.metaKey)) return;
-        const unit = evt.deltaMode === WheelEvent.DOM_DELTA_PAGE ? this.containerEL.clientHeight :
-            evt.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
-        const delta = evt.deltaY * unit;
-        if (!delta) return;
-        evt.preventDefault();
-        this.scale(this.mindScale * Math.pow(1.1, -delta / 100), evt);
+        if (evt.defaultPrevented) return;
+        const unit = evt.deltaMode === 2 ? (this.containerEL.clientHeight || 600) :
+            evt.deltaMode === 1 ? 16 : 1;
+
+        if (evt.ctrlKey || evt.metaKey) {
+            const delta = evt.deltaY * unit;
+            if (!delta) return;
+            evt.preventDefault();
+            // macOS trackpad pinch sends continuous small deltaY pixels with ctrlKey=true;
+            // discrete mouse wheels send larger notches.
+            const isTrackpadPinch = evt.ctrlKey && !evt.metaKey && evt.deltaMode === 0 && Math.abs(delta) < 60;
+            const factor = isTrackpadPinch
+                ? Math.exp(-delta * 0.012)
+                : Math.exp(-Math.max(-180, Math.min(180, delta)) * 0.0018);
+            this.scale(this.mindScale * factor, { clientX: evt.clientX, clientY: evt.clientY });
+            return;
+        }
+
+        // Two-finger smooth pan (no modifier): absorb any residual zoomOffset cleanly,
+        // otherwise let native hardware-accelerated trackpad momentum scroll run.
+        if (this.zoomOffset && (Math.abs(this.zoomOffset.x) > 0.25 || Math.abs(this.zoomOffset.y) > 0.25)) {
+            const dx = (evt.deltaX || 0) * unit;
+            const dy = (evt.deltaY || 0) * unit;
+            if (!dx && !dy) return;
+            const vp = this.containerEL;
+            const curX = this.zoomOffset.x;
+            const curY = this.zoomOffset.y;
+            let nextX = curX;
+            let nextY = curY;
+            let scrollDx = dx;
+            let scrollDy = dy;
+            if (curX > 0 && dx > 0) {
+                const take = Math.min(curX, dx);
+                nextX -= take;
+                scrollDx -= take;
+            } else if (curX < 0 && dx < 0) {
+                const take = Math.min(-curX, -dx);
+                nextX += take;
+                scrollDx += take;
+            }
+            if (curY > 0 && dy > 0) {
+                const take = Math.min(curY, dy);
+                nextY -= take;
+                scrollDy -= take;
+            } else if (curY < 0 && dy < 0) {
+                const take = Math.min(-curY, -dy);
+                nextY += take;
+                scrollDy += take;
+            }
+            if (nextX !== curX || nextY !== curY) {
+                evt.preventDefault();
+                this.zoomOffset = (Math.abs(nextX) > 0.25 || Math.abs(nextY) > 0.25) ? { x: nextX, y: nextY } : undefined;
+                const s = (this.mindScale || 100) / 100;
+                const tr = this.zoomOffset ? `translate(${this.zoomOffset.x}px, ${this.zoomOffset.y}px) ` : '';
+                this.appEl.style.transform = `${tr}scale(${s})`;
+                if (scrollDx) vp.scrollLeft = Math.max(0, vp.scrollLeft + scrollDx);
+                if (scrollDy) vp.scrollTop = Math.max(0, vp.scrollTop + scrollDy);
+                this.emit('statusChange');
+            }
+        }
     }
 
     clearNode() {
@@ -2496,6 +2554,8 @@ export default class MindMap {
         this.iconPanel = undefined;
         this.minimap?.destroy();
         this.minimap = undefined;
+        this.statusCapsule?.destroy();
+        this.statusCapsule = undefined;
         this.clearDragVisuals();
         this.clearSpacePan();
         this.focusedBranch = null;
@@ -2841,13 +2901,23 @@ export default class MindMap {
         const pad = 64;
         const rawScale = Math.min((vpW - pad) / contentW, (vpH - pad) / contentH) * 100;
         const nextScale = Math.max(20, Math.min(100, Math.floor(rawScale)));
-        this.scale(100);
         const cx = (minX + maxX) / 2;
         const cy = (minY + maxY) / 2;
-        this.setScaleOrigin(cx, cy);
-        this.containerEL.scrollLeft = Math.max(0, cx - vpW / 2);
-        this.containerEL.scrollTop = Math.max(0, cy - vpH / 2);
-        this.scale(nextScale);
+        const s = nextScale / 100;
+        this.setScaleOrigin(0, 0);
+        this.scale(nextScale, undefined, { anchor: false });
+        const desiredLeft = cx * s - vpW / 2;
+        const desiredTop = cy * s - vpH / 2;
+        this.preserveZoomScrollExtent(desiredLeft + vpW, desiredTop + vpH);
+        this.containerEL.scrollLeft = Math.max(0, desiredLeft);
+        this.containerEL.scrollTop = Math.max(0, desiredTop);
+        const rx = this.containerEL.scrollLeft - desiredLeft;
+        const ry = this.containerEL.scrollTop - desiredTop;
+        if (Math.abs(rx) > 0.25 || Math.abs(ry) > 0.25) {
+            this.zoomOffset = { x: rx, y: ry };
+            this.appEl.style.transform = `translate(${rx}px, ${ry}px) scale(${s})`;
+        }
+        this.emit('statusChange');
     }
     applyThemeClasses() {
         const preset = this.pageTheme?.preset || 'default';
@@ -3060,6 +3130,7 @@ export default class MindMap {
         this.renderRefreshTimer = undefined;
         const layout = () => { this.layout(); this.summaries?.layout(); };
         if (this.grafts) this.grafts.withTrees(layout); else layout();
+        this.ensureCanvasBounds();
         this.applyThemeClasses();
         this.traverseAll?.((node: INode) => node.updateCollapseBadge?.());
         this.boundaries?.reconcile();
@@ -3094,18 +3165,92 @@ export default class MindMap {
         }
     }
 
-    center() {
-        //console.log("Center mindmap")
+    /**
+     * Dynamically expand/compact the scroll surface around visible map content so
+     * nodes never hit hard canvas walls and small maps never float in an oversized void.
+     */
+    ensureCanvasBounds() {
+        if (!this.root || !this.appEl?.style || !this.containerEL) return;
+        const boxes: Array<{ x: number; y: number; width: number; height: number }> = [];
+        this.traverseAll?.((n: INode) => { if (n.isShow()) boxes.push(n.getBox()); });
+        if (!boxes.length) return;
+        const vpW = this.containerEL.clientWidth || 1000;
+        const vpH = this.containerEL.clientHeight || 700;
+        const margin = Math.max(Math.round(Math.max(vpW, vpH) * 0.85), 900);
+        let minX = Math.min(...boxes.map(b => b.x));
+        let minY = Math.min(...boxes.map(b => b.y));
+        let maxX = Math.max(...boxes.map(b => b.x + b.width));
+        let maxY = Math.max(...boxes.map(b => b.y + b.height));
+
+        // Shift coordinate origin if nodes approach the top/left border (prevent clipping)
+        const shiftX = minX < margin * 0.45 ? Math.round(margin - minX) : 0;
+        const shiftY = minY < margin * 0.45 ? Math.round(margin - minY) : 0;
+        if (shiftX || shiftY) {
+            const rootPos = this.root.getPosition();
+            this.root.setPosition(rootPos.x + shiftX, rootPos.y + shiftY);
+            const relayout = () => { this.layout(); this.summaries?.layout(); };
+            if (this.grafts) this.grafts.withTrees(relayout); else relayout();
+            const z = (this.mindScale || 100) / 100;
+            this.containerEL.scrollLeft = Math.max(0, this.containerEL.scrollLeft + shiftX * z);
+            this.containerEL.scrollTop = Math.max(0, this.containerEL.scrollTop + shiftY * z);
+            minX += shiftX; maxX += shiftX;
+            minY += shiftY; maxY += shiftY;
+        }
+        const targetW = Math.max(Math.ceil(maxX + margin), vpW * 2);
+        const targetH = Math.max(Math.ceil(maxY + margin), vpH * 2);
+        this.appEl.style.width = `${targetW}px`;
+        this.appEl.style.height = `${targetH}px`;
+    }
+
+    smoothCenterOnNode(node: INode) {
+        if (!node || !this.containerEL) return;
+        const vp = this.containerEL;
+        const vpRect = vp.getBoundingClientRect?.();
+        const nodeRect = node.containEl?.getBoundingClientRect?.();
+        let targetLeft: number;
+        let targetTop: number;
+        if (vpRect && nodeRect && vpRect.width > 0 && vpRect.height > 0 && (nodeRect.width > 0 || nodeRect.height > 0)) {
+            const dx = (nodeRect.left + nodeRect.width / 2) - (vpRect.left + vpRect.width / 2);
+            const dy = (nodeRect.top + nodeRect.height / 2) - (vpRect.top + vpRect.height / 2);
+            if (Math.hypot(dx, dy) < 6) return;
+            targetLeft = Math.max(0, vp.scrollLeft + dx);
+            targetTop = Math.max(0, vp.scrollTop + dy);
+        } else {
+            const box = node.getBox();
+            const z = (this.mindScale || 100) / 100;
+            const w = vp.clientWidth || 800;
+            const h = vp.clientHeight || 600;
+            targetLeft = Math.max(0, (box.x + box.width / 2) * z - w / 2);
+            targetTop = Math.max(0, (box.y + box.height / 2) * z - h / 2);
+        }
+        if (typeof vp.scrollTo === 'function') {
+            vp.scrollTo({ left: targetLeft, top: targetTop, behavior: 'smooth' });
+        } else {
+            vp.scrollLeft = targetLeft;
+            vp.scrollTop = targetTop;
+        }
+    }
+
+    center(smooth = false) {
+        if (!this.root || !this.containerEL) return;
         this._setMindScalePointer(this.root);
-        var oldScale = this.mindScale;
-        this.scale(100);
-
-        var w = this.containerEL.clientWidth;
-        var h = this.containerEL.clientHeight;
-        this.containerEL.scrollTop = this.setting.canvasSize / 2 - h / 2 - 60;
-        this.containerEL.scrollLeft = this.setting.canvasSize / 2 - w / 2 + 30;
-
-        this.scale(oldScale);
+        const s = (this.mindScale || 100) / 100;
+        const w = this.containerEL.clientWidth || 800;
+        const h = this.containerEL.clientHeight || 600;
+        const box = this.root.getBox();
+        const cx = box.x + box.width / 2;
+        const cy = box.y + box.height / 2;
+        this.setScaleOrigin(0, 0);
+        this.scale(this.mindScale, undefined, { anchor: false });
+        const targetLeft = Math.max(0, cx * s - w / 2);
+        const targetTop = Math.max(0, cy * s - h / 2);
+        if (smooth && typeof this.containerEL.scrollTo === 'function') {
+            this.containerEL.scrollTo({ left: targetLeft, top: targetTop, behavior: 'smooth' });
+        } else {
+            this.containerEL.scrollLeft = targetLeft;
+            this.containerEL.scrollTop = targetTop;
+        }
+        this.emit('statusChange');
     }
 
 
@@ -3282,41 +3427,75 @@ export default class MindMap {
         return [this.getTreeMarkdown(), this.relations?.markdown(), this.grafts?.markdown(), this.summaries?.markdown()].filter(Boolean).join('\n\n');
     }
 
-    private preserveZoomScrollExtent() {
+    getZoomOffset(): { x: number; y: number } {
+        return this.zoomOffset ? { ...this.zoomOffset } : { x: 0, y: 0 };
+    }
+
+    private preserveZoomScrollExtent(minRight?: number, minBottom?: number) {
         const viewport = this.containerEL;
-        const right = Math.abs(viewport.scrollLeft) + viewport.clientWidth;
-        const bottom = viewport.scrollTop + viewport.clientHeight;
+        if (!viewport?.ownerDocument) return;
+        const right = Math.max(Math.abs(viewport.scrollLeft) + (viewport.clientWidth || 0), minRight || 0);
+        const bottom = Math.max(viewport.scrollTop + (viewport.clientHeight || 0), minBottom || 0);
         if (!this.zoomScrollExtent) {
             this.zoomScrollExtent = viewport.ownerDocument.createElement('span');
             this.zoomScrollExtent.className = 'mm-zoom-scroll-extent';
             viewport.appendChild(this.zoomScrollExtent);
         }
         // Retain the visible right and bottom edges when the transformed canvas shrinks.
-        this.zoomScrollExtent.style.insetInlineStart = `${right - 1}px`;
-        this.zoomScrollExtent.style.top = `${bottom - 1}px`;
+        this.zoomScrollExtent.style.insetInlineStart = `${Math.max(0, right - 1)}px`;
+        this.zoomScrollExtent.style.top = `${Math.max(0, bottom - 1)}px`;
     }
 
-    scale(num: number, pointer?: { clientX: number; clientY: number }) {
+    scale(num: number, pointer?: { clientX: number; clientY: number }, opts?: { anchor?: boolean }) {
         num = Math.max(20, Math.min(400, num));
-        if (pointer) {
-            if (num === this.mindScale) return;
-            const rect = this.appEl.getBoundingClientRect();
-            const [originX, originY] = getComputedStyle(this.appEl).transformOrigin.split(' ').map(parseFloat);
-            const x = (pointer.clientX - rect.left) * 100 / this.mindScale;
-            const y = (pointer.clientY - rect.top) * 100 / this.mindScale;
-            const scaleChange = (num - this.mindScale) / 100;
-            // Offset the movement around the CSS origin so the canvas point under the cursor stays put.
-            this.zoomOffset = {
-                x: (this.zoomOffset?.x ?? 0) + (originX - x) * scaleChange,
-                y: (this.zoomOffset?.y ?? 0) + (originY - y) * scaleChange
-            };
-            if (scaleChange < 0) this.preserveZoomScrollExtent();
+        const shouldAnchor = opts?.anchor !== false;
+        const vp = this.containerEL;
+        const vpRect = vp?.getBoundingClientRect?.();
+        const appRect = this.appEl?.getBoundingClientRect?.();
+        const hasRealVp = !!(vpRect && (vpRect.width > 0 || vpRect.height > 0));
+
+        if (shouldAnchor && vp && appRect && (pointer || hasRealVp)) {
+            const oldScale = (this.mindScale || 100) / 100;
+            const newScale = num / 100;
+            if (Math.abs(num - this.mindScale) < 1e-6) return;
+            const anchorX = pointer ? pointer.clientX : (vpRect.left + (vp.clientLeft || 0) + vpRect.width / 2);
+            const anchorY = pointer ? pointer.clientY : (vpRect.top + (vp.clientTop || 0) + vpRect.height / 2);
+            // Unscaled canvas coordinate directly under the anchor point.
+            const cx = (anchorX - appRect.left) / oldScale;
+            const cy = (anchorY - appRect.top) / oldScale;
+            const relX = anchorX - (vpRect?.left || 0) - (vp.clientLeft || 0);
+            const relY = anchorY - (vpRect?.top || 0) - (vp.clientTop || 0);
+            const desiredLeft = cx * newScale - relX;
+            const desiredTop = cy * newScale - relY;
+
+            this.mindScale = num;
+            this.appEl.style.transformOrigin = '0px 0px';
+            this.appEl.style.transform = `scale(${newScale})`;
+            if (newScale < oldScale || desiredLeft + (vp.clientWidth || 0) > (vp.scrollWidth || 0) || desiredTop + (vp.clientHeight || 0) > (vp.scrollHeight || 0)) {
+                this.preserveZoomScrollExtent(desiredLeft + (vp.clientWidth || 0), desiredTop + (vp.clientHeight || 0));
+            }
+            vp.scrollLeft = Math.max(0, desiredLeft);
+            vp.scrollTop = Math.max(0, desiredTop);
+            const rx = vp.scrollLeft - desiredLeft;
+            const ry = vp.scrollTop - desiredTop;
+            if (Math.abs(rx) > 0.25 || Math.abs(ry) > 0.25) {
+                this.zoomOffset = { x: rx, y: ry };
+                this.appEl.style.transform = `translate(${rx}px, ${ry}px) scale(${newScale})`;
+            } else {
+                this.zoomOffset = undefined;
+            }
+            this.emit('toolbarChange');
+            this.emit('statusChange');
+            this.viewHistory?.changed();
+            return;
         }
+
         this.mindScale = num;
         const offset = this.zoomOffset;
         const translation = offset ? `translate(${offset.x}px, ${offset.y}px) ` : '';
         this.appEl.style.transform = `${translation}scale(${num / 100})`;
         this.emit('toolbarChange');
+        this.emit('statusChange');
         this.viewHistory?.changed();
     }
 

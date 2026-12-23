@@ -423,4 +423,9 @@ export default {
     'Expand or collapse to level N': 'Expand / collapse to level N',
     'Fullscreen mode': 'Fullscreen mode',
     'Zoom presets': 'Select zoom percentage',
+    'Canvas controls': 'Canvas controls',
+    'Visual structure': 'Structure',
+    'Recent mind maps': 'Recent mind maps',
+    'Current': 'Current',
+    'No other recent mind maps': 'No other recent mind maps',
 };

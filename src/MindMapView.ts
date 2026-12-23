@@ -33,6 +33,8 @@ import MindMapSearchBar from './mindmap/search-bar';
 import ShortcutsModal from './mindmap/shortcuts-modal';
 import MindMapIconPanel from './mindmap/icon-panel';
 import MindMapMinimap from './mindmap/minimap';
+import MindMapStatusCapsule from './mindmap/status-capsule';
+import RecentMindMapsMenu from './mindmap/recent-maps';
 import PageTabs from './PageTabs';
 import { composePage } from './pages/model';
 import { PageDocument, PageState } from './pages/document';
@@ -73,6 +75,7 @@ export class MindMapView extends TextFileView implements HoverParent {
   private outlineMode = Platform.isMobile;
   panel: MindMapPanel | null;
   pageTabs: PageTabs | null;
+  recentMapsMenu: RecentMindMapsMenu | null = null;
   pageDocument: PageDocument | null = null;
   /** Source node of a graft whose target may be chosen on another page. */
   pendingGraftSource = '';
@@ -641,6 +644,8 @@ export class MindMapView extends TextFileView implements HoverParent {
     this.toolbar = null;
     this.pageTabs?.destroy();
     this.pageTabs = null;
+    this.recentMapsMenu?.destroy();
+    this.recentMapsMenu = null;
     this.foreignTreeMap().clear();
     this.foreignBaselineMap().clear();
     this.pageDocument = null;
@@ -661,6 +666,7 @@ export class MindMapView extends TextFileView implements HoverParent {
   setViewData(data: string, clear = false) {
     if (clear) this.clear();
     this.data = data;
+    if (this.file?.path) this.plugin?.recordRecentMindMap?.(this.file.path);
     this.yamlString = this.getFrontMatter();
     this.loadPages();
     this.renderActivePage();
@@ -691,6 +697,8 @@ export class MindMapView extends TextFileView implements HoverParent {
     this.toolbar = null;
     this.pageTabs?.destroy();
     this.pageTabs = null;
+    this.recentMapsMenu?.destroy();
+    this.recentMapsMenu = null;
     this.foreignTreeMap().clear();
 
     if (this.mindmap) {
@@ -717,6 +725,7 @@ export class MindMapView extends TextFileView implements HoverParent {
     if (page.layout.preserved) new Notice(t('Invalid layout data preserved'));
     if (highlightState) this.mindmap.highlights?.set(highlightState.keywords, highlightState.wholeWord, highlightState.colors);
     this.toolbar = new MindMapToolbar(this.mindmap, this.contentEl, () => this.setOutlineMode(true));
+    this.recentMapsMenu = new RecentMindMapsMenu(this, this.toolbar.element);
     this.pageTabs = new PageTabs(this, this.contentEl, body);
     this.panel = new MindMapPanel(this.mindmap, body, () => {
       const settings = (this.app as any).setting;
@@ -724,6 +733,7 @@ export class MindMapView extends TextFileView implements HoverParent {
     }, Platform.isMobile);
     this.mindmap.iconPanel = new MindMapIconPanel(this.mindmap, body);
     this.mindmap.minimap = new MindMapMinimap(this.mindmap, body);
+    this.mindmap.statusCapsule = new MindMapStatusCapsule(this, this.mindmap, body);
     this.mindmap.searchBar = new MindMapSearchBar(this.mindmap, body);
     this.mindmap.shortcutsModal = new ShortcutsModal(body, () => this.mindmap?.focusAfterHistory());
     const focusBar = document.createElement('div');
@@ -906,6 +916,8 @@ export class MindMapView extends TextFileView implements HoverParent {
     this.toolbar = null;
     this.pageTabs?.destroy();
     this.pageTabs = null;
+    this.recentMapsMenu?.destroy();
+    this.recentMapsMenu = null;
     this.foreignTreeMap().clear();
     this.app.workspace.offref("quick-preview");
     this.app.workspace.offref("resize");

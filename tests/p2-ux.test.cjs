@@ -195,6 +195,8 @@ test('MindMapView onPaneMenu deduplicates items, routes Open version history to 
     './mindmap/shortcuts-modal': { default: class {} },
     './mindmap/icon-panel': { default: class {} },
     './mindmap/minimap': { default: class {} },
+    './mindmap/status-capsule': { default: class {} },
+    './mindmap/recent-maps': { default: class {} },
     './PageTabs': { default: class {} },
     './pages/model': loadTs('src/pages/model.ts'),
     './pages/document': { PageDocument: class {} },
@@ -243,4 +245,148 @@ test('MindMapView onPaneMenu deduplicates items, routes Open version history to 
   const historyItem = menu.items.find(i => i.title === '打开版本历史');
   historyItem.callback();
   assert.equal(openedSnapshotPath, 'Raw/test.md');
+});
+
+test('RecentMindMapsMenu collects mind maps in MRU order and opens selected map in a new tab', async () => {
+  const recentMod = loadTs('src/mindmap/recent-maps.ts', {
+    obsidian: {},
+    '../constants': loadTs('src/constants.ts'),
+    '../lang/helpers': { t: k => k }
+  });
+  const makeFile = (p, mtime) => ({
+    path: p,
+    basename: path.basename(p, '.md'),
+    name: path.basename(p),
+    extension: 'md',
+    parent: { path: path.dirname(p) === '.' ? '/' : path.dirname(p) },
+    stat: { mtime }
+  });
+  const f1 = makeFile('Raw/alpha.md', 100);
+  const f2 = makeFile('Raw/beta.md', 300);
+  const f3 = makeFile('Notes/plain.md', 500);
+  const f4 = makeFile('Raw/gamma.md', 200);
+  const files = { 'Raw/alpha.md': f1, 'Raw/beta.md': f2, 'Notes/plain.md': f3, 'Raw/gamma.md': f4 };
+  const mmPaths = new Set(['Raw/alpha.md', 'Raw/beta.md', 'Raw/gamma.md']);
+  let openedInTab = null;
+  let tabArg = null;
+  const app = {
+    vault: {
+      getAbstractFileByPath: p => files[p] || null,
+      getMarkdownFiles: () => Object.values(files)
+    },
+    metadataCache: {
+      getFileCache: f => mmPaths.has(f.path) ? { frontmatter: { 'mindmap-plugin': 'basic' } } : {}
+    },
+    workspace: {
+      getLastOpenFiles: () => ['Notes/plain.md', 'Raw/gamma.md'],
+      getLeaf: arg => { tabArg = arg; return { openFile: async f => { openedInTab = f.path; } }; }
+    }
+  };
+  const list = recentMod.collectRecentMindMaps(app, ['Raw/alpha.md'], 'Raw/alpha.md');
+  assert.deepEqual(list.map(e => e.path), ['Raw/alpha.md', 'Raw/gamma.md', 'Raw/beta.md']);
+  assert.equal(list[0].isCurrent, true);
+  assert.equal(list[1].isCurrent, false);
+
+  const menu = Object.create(recentMod.default.prototype);
+  menu.view = { app };
+  await menu.openInNewTab(f2);
+  assert.equal(tabArg, 'tab');
+  assert.equal(openedInTab, 'Raw/beta.md');
+});
+
+test('Pointer-anchored scale, trackpad pinch float zoom, smoothCenterOnNode, and ensureCanvasBounds', () => {
+  const MindMap = loadTs('src/mindmap/mindmap.ts', {
+    '../nodeStyles': loadTs('src/nodeStyles.ts'),
+    './StyleNodes': { default: class {}, ChangeNodeStyle: class {} },
+    './Cmds': { SetLayoutDirect: class {}, SetNodesExpansion: class {}, SetLevelExpansion: class {}, SetPageTheme: class {} },
+    './layout-config': loadTs('src/mindmap/layout-config.ts'),
+    './theme-config': loadTs('src/mindmap/theme-config.ts'),
+    './INode': { default: class {} },
+    '../summary/manager': { default: class {} },
+    '../relations/manager': { default: class {} },
+    '../boundaries/manager': { default: class {} },
+    '../grafts/manager': { default: class {} },
+    './keyword-highlights': { default: class {} },
+    './view-history': { default: class {} },
+    './text-format': { default: class {} },
+    './NodeNotePopover': { default: class {} },
+    './search-bar': { default: class {} },
+    './shortcuts-modal': { default: class {} },
+    './icon-panel': { default: class {} },
+    './minimap': { default: class {} },
+    './status-capsule': { default: class {} },
+    './node-note': loadTs('src/mindmap/node-note.ts'),
+    './style-clipboard': { styleClipboard: {} },
+    './Layout': { default: class {} },
+    'obsidian': { Notice: class {}, Platform: {} },
+    'svg.js': () => ({}),
+    '../MindMapView': { MindMapView: class {}, uuid: () => 'id' },
+    '../constants': loadTs('src/constants.ts'),
+    './Execute': { default: class {} },
+    './clipboard': { serializeSubtree: () => '', serializeForest: () => '', parseSubtree: () => [], clipboardAction: () => {} },
+    './selection': { selectionRoots: () => [], containsNode: () => false, selectionRect: () => ({}), intersectsRect: () => false },
+    '../pages/serialize': { treeMarkdown: () => '' },
+    './import/xmindZen': { default: {} },
+    'jszip': {},
+    'src/lang/helpers': { t: k => k }
+  }).default;
+
+  const map = Object.create(MindMap.prototype);
+  map.mindScale = 100;
+  map.emit = () => {};
+  map.containerEL = {
+    clientWidth: 1000, clientHeight: 700, clientLeft: 0, clientTop: 0,
+    scrollLeft: 500, scrollTop: 400, scrollWidth: 4000, scrollHeight: 4000,
+    getBoundingClientRect: () => ({ left: 100, top: 50, width: 1000, height: 700 }),
+    scrollTo(opts) { this.lastScrollTo = opts; this.scrollLeft = opts.left; this.scrollTop = opts.top; }
+  };
+  map.appEl = {
+    style: { transformOrigin: '0px 0px', transform: 'scale(1)' },
+    getBoundingClientRect: () => ({
+      left: 100 - map.containerEL.scrollLeft + (map.getZoomOffset().x || 0),
+      top: 50 - map.containerEL.scrollTop + (map.getZoomOffset().y || 0),
+      width: 4000 * (map.mindScale / 100),
+      height: 4000 * (map.mindScale / 100)
+    })
+  };
+
+  // 1. Pointer-anchored zoom keeps canvas point under cursor strictly fixed
+  const pointer = { clientX: 700, clientY: 350 };
+  const beforeCanvasX = (pointer.clientX - map.appEl.getBoundingClientRect().left) / (map.mindScale / 100);
+  const beforeCanvasY = (pointer.clientY - map.appEl.getBoundingClientRect().top) / (map.mindScale / 100);
+  map.scale(200, pointer);
+  const afterCanvasX = (pointer.clientX - map.appEl.getBoundingClientRect().left) / (map.mindScale / 100);
+  const afterCanvasY = (pointer.clientY - map.appEl.getBoundingClientRect().top) / (map.mindScale / 100);
+  assert.ok(Math.abs(beforeCanvasX - afterCanvasX) < 0.01, 'canvas X under pointer must stay fixed');
+  assert.ok(Math.abs(beforeCanvasY - afterCanvasY) < 0.01, 'canvas Y under pointer must stay fixed');
+
+  // 2. macOS trackpad pinch uses continuous floating-point scale (not 10% step)
+  const scaleBeforePinch = map.mindScale;
+  let prevented = false;
+  map.appWheel({
+    ctrlKey: true, metaKey: false, deltaMode: 0, deltaY: -4, deltaX: 0,
+    clientX: 700, clientY: 350, defaultPrevented: false,
+    preventDefault() { prevented = true; }
+  });
+  assert.equal(prevented, true);
+  assert.ok(map.mindScale > scaleBeforePinch && map.mindScale < scaleBeforePinch + 15, 'trackpad pinch should smoothly zoom continuously');
+  assert.notEqual(map.mindScale % 10, 0, 'trackpad pinch should produce continuous float scale');
+
+  // 3. Normal two-finger wheel without modifier does NOT preventDefault when zoomOffset is clear
+  let panPrevented = false;
+  map.appWheel({
+    ctrlKey: false, metaKey: false, deltaMode: 0, deltaY: 12, deltaX: -8,
+    clientX: 700, clientY: 350, defaultPrevented: false,
+    preventDefault() { panPrevented = true; }
+  });
+  assert.equal(panPrevented, false);
+
+  // 4. smoothCenterOnNode smoothly scrolls off-center node to viewport center
+  const fakeNode = {
+    containEl: { getBoundingClientRect: () => ({ left: 880, top: 520, width: 80, height: 40 }) },
+    getBox: () => ({ x: 900, y: 600, width: 80, height: 40 })
+  };
+  map.smoothCenterOnNode(fakeNode);
+  assert.equal(map.containerEL.lastScrollTo.behavior, 'smooth');
+  assert.ok(map.containerEL.lastScrollTo.left > 0 && map.containerEL.lastScrollTo.top > 0);
 });

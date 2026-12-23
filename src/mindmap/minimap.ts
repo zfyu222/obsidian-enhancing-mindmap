@@ -2,7 +2,10 @@ import MindMap from './mindmap';
 import INode from './INode';
 import { t } from '../lang/helpers';
 
-/** Collapsible bottom-right minimap with live viewport navigation. */
+/**
+ * Collapsible lightweight SVG minimap docked above the bottom-right capsule.
+ * Maps visible nodes as colored pills and shows the live viewport as a draggable red frame.
+ */
 export default class MindMapMinimap {
   element: HTMLElement;
   private doc: Document;
@@ -10,22 +13,24 @@ export default class MindMapMinimap {
   private nodesGroup: SVGGElement;
   private viewportRect: SVGRectElement;
   private rafId?: number;
-  private dragging = false;
+  private dragMode: 'none' | 'jump' | 'frame' = 'none';
+  private frameGrabOffset = { dx: 0, dy: 0 };
   private bounds = { minX: 0, minY: 0, width: 1000, height: 1000, scale: 0.1, offsetX: 0, offsetY: 0 };
-  private readonly mapW = 192;
-  private readonly mapH = 124;
+  private vpBox = { x: 0, y: 0, w: 40, h: 30 };
+  private readonly mapW = 204;
+  private readonly mapH = 132;
 
   constructor(private map: MindMap, host: HTMLElement) {
     this.doc = host.ownerDocument;
     this.element = this.doc.createElement('div');
     this.element.className = 'mm-minimap';
-    this.element.setAttribute('aria-label', t('Minimap'));
+    this.element.setAttribute('aria-label', t('View navigation'));
     this.element.hidden = true;
 
     const header = this.doc.createElement('div');
     header.className = 'mm-minimap-header';
     const title = this.doc.createElement('span');
-    title.textContent = t('Minimap');
+    title.textContent = t('View navigation');
     const close = this.doc.createElement('button');
     close.type = 'button';
     close.className = 'mm-minimap-close';
@@ -104,13 +109,21 @@ export default class MindMapMinimap {
     });
     if (!boxes.length) return;
 
+    const vp = this.map.containerEL;
+    const zoom = (this.map.mindScale || 100) / 100;
+    const zOff = this.map.getZoomOffset?.() || { x: 0, y: 0 };
+    const vpX = (vp.scrollLeft - zOff.x) / zoom;
+    const vpY = (vp.scrollTop - zOff.y) / zoom;
+    const vpW = (vp.clientWidth || 800) / zoom;
+    const vpH = (vp.clientHeight || 600) / zoom;
+
     const pad = 80;
-    const minX = Math.min(...boxes.map(b => b.x)) - pad;
-    const minY = Math.min(...boxes.map(b => b.y)) - pad;
-    const maxX = Math.max(...boxes.map(b => b.x + b.width)) + pad;
-    const maxY = Math.max(...boxes.map(b => b.y + b.height)) + pad;
-    const width = Math.max(200, maxX - minX);
-    const height = Math.max(150, maxY - minY);
+    const minX = Math.min(...boxes.map(b => b.x), vpX) - pad;
+    const minY = Math.min(...boxes.map(b => b.y), vpY) - pad;
+    const maxX = Math.max(...boxes.map(b => b.x + b.width), vpX + vpW) + pad;
+    const maxY = Math.max(...boxes.map(b => b.y + b.height), vpY + vpH) + pad;
+    const width = Math.max(240, maxX - minX);
+    const height = Math.max(160, maxY - minY);
     const scale = Math.min((this.mapW - 12) / width, (this.mapH - 12) / height);
     const offsetX = (this.mapW - width * scale) / 2;
     const offsetY = (this.mapH - height * scale) / 2;
@@ -122,38 +135,32 @@ export default class MindMapMinimap {
       const r = this.doc.createElementNS(ns, 'rect');
       r.setAttribute('x', ((b.x - minX) * scale + offsetX).toFixed(1));
       r.setAttribute('y', ((b.y - minY) * scale + offsetY).toFixed(1));
-      r.setAttribute('width', Math.max(2.5, b.width * scale).toFixed(1));
-      r.setAttribute('height', Math.max(2, b.height * scale).toFixed(1));
+      r.setAttribute('width', Math.max(3, b.width * scale).toFixed(1));
+      r.setAttribute('height', Math.max(2.2, b.height * scale).toFixed(1));
       r.setAttribute('rx', b.isRoot ? '2' : '1');
       r.setAttribute('fill', b.color);
-      r.setAttribute('opacity', b.isRoot ? '0.95' : '0.7');
+      r.setAttribute('opacity', b.isRoot ? '0.95' : '0.78');
       this.nodesGroup.appendChild(r);
     }
 
-    const vp = this.map.containerEL;
-    const zoom = (this.map.mindScale || 100) / 100;
-    const vpX = vp.scrollLeft;
-    const vpY = vp.scrollTop;
-    const vpW = (vp.clientWidth || 800) / zoom;
-    const vpH = (vp.clientHeight || 600) / zoom;
-    this.viewportRect.setAttribute('x', ((vpX - minX) * scale + offsetX).toFixed(1));
-    this.viewportRect.setAttribute('y', ((vpY - minY) * scale + offsetY).toFixed(1));
-    this.viewportRect.setAttribute('width', Math.max(12, vpW * scale).toFixed(1));
-    this.viewportRect.setAttribute('height', Math.max(10, vpH * scale).toFixed(1));
+    const rx = (vpX - minX) * scale + offsetX;
+    const ry = (vpY - minY) * scale + offsetY;
+    const rw = Math.max(12, vpW * scale);
+    const rh = Math.max(10, vpH * scale);
+    this.vpBox = { x: rx, y: ry, w: rw, h: rh };
+    this.viewportRect.setAttribute('x', rx.toFixed(1));
+    this.viewportRect.setAttribute('y', ry.toFixed(1));
+    this.viewportRect.setAttribute('width', rw.toFixed(1));
+    this.viewportRect.setAttribute('height', rh.toFixed(1));
   }
 
-  private panToEvent(evt: MouseEvent) {
+  private panToCanvasPoint(canvasCenterX: number, canvasCenterY: number) {
     const vp = this.map.containerEL;
     if (!vp) return;
-    const rect = this.svg.getBoundingClientRect();
-    const mx = evt.clientX - rect.left;
-    const my = evt.clientY - rect.top;
-    const { minX, minY, scale, offsetX, offsetY } = this.bounds;
-    const canvasX = (mx - offsetX) / scale + minX;
-    const canvasY = (my - offsetY) / scale + minY;
     const zoom = (this.map.mindScale || 100) / 100;
-    vp.scrollLeft = Math.max(0, canvasX - (vp.clientWidth / zoom) / 2);
-    vp.scrollTop = Math.max(0, canvasY - (vp.clientHeight / zoom) / 2);
+    const zOff = this.map.getZoomOffset?.() || { x: 0, y: 0 };
+    vp.scrollLeft = Math.max(0, canvasCenterX * zoom + zOff.x - (vp.clientWidth || 800) / 2);
+    vp.scrollTop = Math.max(0, canvasCenterY * zoom + zOff.y - (vp.clientHeight || 600) / 2);
     this.render();
   }
 
@@ -161,18 +168,41 @@ export default class MindMapMinimap {
     if (evt.button !== 0) return;
     evt.preventDefault();
     evt.stopPropagation();
-    this.dragging = true;
-    this.panToEvent(evt);
+    const rect = this.svg.getBoundingClientRect();
+    const mx = evt.clientX - rect.left;
+    const my = evt.clientY - rect.top;
+    const insideFrame =
+      mx >= this.vpBox.x && mx <= this.vpBox.x + this.vpBox.w &&
+      my >= this.vpBox.y && my <= this.vpBox.y + this.vpBox.h;
+    if (insideFrame) {
+      this.dragMode = 'frame';
+      this.frameGrabOffset = {
+        dx: mx - (this.vpBox.x + this.vpBox.w / 2),
+        dy: my - (this.vpBox.y + this.vpBox.h / 2)
+      };
+      this.svg.classList.add('is-dragging');
+    } else {
+      this.dragMode = 'jump';
+      const { minX, minY, scale, offsetX, offsetY } = this.bounds;
+      this.panToCanvasPoint((mx - offsetX) / scale + minX, (my - offsetY) / scale + minY);
+    }
   };
 
   private onMouseMove = (evt: MouseEvent) => {
-    if (!this.dragging) return;
+    if (this.dragMode === 'none') return;
     evt.preventDefault();
-    this.panToEvent(evt);
+    const rect = this.svg.getBoundingClientRect();
+    const mx = evt.clientX - rect.left - (this.dragMode === 'frame' ? this.frameGrabOffset.dx : 0);
+    const my = evt.clientY - rect.top - (this.dragMode === 'frame' ? this.frameGrabOffset.dy : 0);
+    const { minX, minY, scale, offsetX, offsetY } = this.bounds;
+    this.panToCanvasPoint((mx - offsetX) / scale + minX, (my - offsetY) / scale + minY);
   };
 
   private onMouseUp = () => {
-    this.dragging = false;
+    if (this.dragMode !== 'none') {
+      this.dragMode = 'none';
+      this.svg.classList.remove('is-dragging');
+    }
   };
 
   destroy() {
