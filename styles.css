@@ -1193,15 +1193,15 @@ div.workspace-leaf-content[data-type="mindmap"] .livesync-status {
   padding-right: 6px; margin-right: 4px; flex: 0 0 auto;
   border-right: 1px solid color-mix(in srgb, var(--background-modifier-border) 75%, transparent);
 }
-.mm-page-icon-btn {
-  width: 28px; height: 28px; padding: 0; margin: 0; border: none; border-radius: 7px;
-  background: transparent; color: var(--text-normal); cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center; box-shadow: none;
+.mm-page-tools button.mm-page-icon-btn {
+  width: 28px; height: 28px; padding: 0; margin: 0; border: none; border-radius: 6px;
+  background: transparent !important; color: var(--text-normal); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; box-shadow: none !important;
   transition: background-color 0.13s ease, color 0.13s ease;
 }
-.mm-page-icon-btn:hover,
-.mm-page-icon-btn[aria-expanded="true"] {
-  background: var(--background-modifier-hover); color: var(--interactive-accent);
+.mm-page-tools button.mm-page-icon-btn:hover,
+.mm-page-tools button.mm-page-icon-btn[aria-expanded="true"] {
+  background: var(--background-modifier-hover) !important; color: var(--interactive-accent);
 }
 .mm-all-pages-popover {
   position: absolute; left: 28px; bottom: calc(100% + 6px); z-index: 86;
@@ -1264,7 +1264,8 @@ div.workspace-leaf-content[data-type="mindmap"] .livesync-status {
   width: 1px; height: 15px; margin: 0 4px; flex: 0 0 1px;
   background: var(--background-modifier-border);
 }
-.mm-capsule-btn, .mm-capsule-zoom-val {
+.mm-floating-capsule button.mm-capsule-btn,
+.mm-floating-capsule button.mm-capsule-zoom-val {
   height: 26px; min-width: 26px; padding: 0 5px; margin: 0;
   border: none; border-radius: 999px;
   background: transparent; color: var(--text-muted);
@@ -1272,15 +1273,16 @@ div.workspace-leaf-content[data-type="mindmap"] .livesync-status {
   display: inline-flex; align-items: center; justify-content: center;
   transition: background-color 0.13s ease, color 0.13s ease;
 }
-.mm-capsule-btn:hover:not(:disabled), .mm-capsule-zoom-val:hover {
+.mm-floating-capsule button.mm-capsule-btn:hover:not(:disabled),
+.mm-floating-capsule button.mm-capsule-zoom-val:hover {
   background: var(--background-modifier-hover); color: var(--text-normal);
 }
-.mm-capsule-btn:disabled { opacity: 0.35; cursor: default; }
-.mm-capsule-btn[aria-pressed="true"] {
+.mm-floating-capsule button.mm-capsule-btn:disabled { opacity: 0.35; cursor: default; }
+.mm-floating-capsule button.mm-capsule-btn[aria-pressed="true"] {
   background: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
   color: var(--interactive-accent);
 }
-.mm-capsule-btn-caret { width: auto; padding: 0 7px; gap: 2px; }
+.mm-floating-capsule button.mm-capsule-btn-caret { width: auto; padding: 0 7px; gap: 2px; }
 .mm-capsule-caret { font-size: 10px; opacity: 0.75; }
 .mm-capsule-zoom { display: inline-flex; align-items: center; gap: 1px; margin-left: 1px; }
 .mm-capsule-zoom-val {
