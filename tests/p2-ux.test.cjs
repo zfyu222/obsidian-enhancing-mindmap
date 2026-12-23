@@ -774,6 +774,48 @@ test('Unified menu styles nested subMenu/submenu and places submenus cleanly bes
   subMenu.showAtPosition({ x: 1420, y: 200 });
   assert.equal(subDom.style.left, `${1200 - 212 - 6}px`);
   assert.equal(subDom.dataset.mmSide, 'left');
+  parentDom.isConnected = false;
+  subDom.isConnected = false;
+
+  // 4. Lazy click-created `new Menu()` (like Obsidian's "Open current note's...") is intercepted on Menu.prototype:
+  // disables native macOS NSMenu, applies white card style, and opens cleanly beside the main menu
+  class FakeObsidianMenu {
+    constructor(dom) {
+      this.dom = dom;
+      this.items = [];
+      this.useNativeMenu = true;
+      this._hideCbs = [];
+    }
+    setUseNativeMenu(v) { this.useNativeMenu = v; }
+    onHide(cb) { this._hideCbs.push(cb); }
+    hide() { this.dom.isConnected = false; this._hideCbs.forEach(fn => fn()); }
+    showAtMouseEvent() { this.showAtPosition({ x: 1300, y: 200 }); }
+    showAtPosition() {
+      this.dom.style.left = '1220px';
+      this.dom.style.top = '200px';
+    }
+  }
+  const paneDom = makeMenuDom({ left: 1200, top: 44, right: 1420, bottom: 420, width: 220, height: 376 });
+  const paneMenu = unifyMenu(new FakeObsidianMenu(paneDom));
+  paneMenu.showAtMouseEvent({});
+
+  // User clicks "Open current note's..." which spawns a brand new FakeObsidianMenu() at click time
+  const lazySubDom = makeMenuDom({ left: 1220, top: 200, right: 1432, bottom: 360, width: 212, height: 160 });
+  const lazySub = new FakeObsidianMenu(lazySubDom);
+  lazySub.showAtMouseEvent({});
+  assert.equal(lazySub.useNativeMenu, false, 'lazy submenu must disable macOS native NSMenu');
+  assert.equal(lazySubDom.classList.contains('mm-pane-menu'), true);
+  assert.equal(lazySubDom.classList.contains('mm-pane-submenu'), true);
+  assert.equal(lazySubDom.style.left, `${1200 - 212 - 6}px`);
+  assert.equal(lazySubDom.dataset.mmSide, 'left');
+
+  // After paneMenu hides, unrelated menus outside mindmap are untouched
+  paneMenu.hide();
+  const unrelatedDom = makeMenuDom({ left: 100, top: 100, right: 300, bottom: 250, width: 200, height: 150 });
+  const unrelated = new FakeObsidianMenu(unrelatedDom);
+  unrelated.showAtMouseEvent({});
+  assert.equal(unrelated.useNativeMenu, true);
+  assert.equal(unrelatedDom.classList.contains('mm-pane-menu'), false);
 });
 
 test('insertNodeSnippet places cursor in the middle blank line of inserted code blocks', async () => {

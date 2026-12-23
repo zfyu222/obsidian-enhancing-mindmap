@@ -1647,10 +1647,14 @@ div.workspace-leaf-content[data-type="mindmap"] .livesync-status {
 .menu.mm-pane-menu .menu-item.is-warning {
   color: var(--text-error);
 }
-.menu.mm-pane-menu .menu-item-icon {
+.menu.mm-pane-menu .menu-item-icon:not(.mod-submenu):not(.menu-item-submenu-icon) {
   display: none;
 }
+.menu.mm-pane-menu .menu-item-icon.mod-submenu,
 .menu.mm-pane-menu .menu-item-submenu-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
   color: var(--text-muted);
   opacity: 0.7;
 }

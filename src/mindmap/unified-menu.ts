@@ -9,6 +9,56 @@ export interface RectLike {
   height: number;
 }
 
+interface ActiveMenuEntry {
+  menu: any;
+  dom: HTMLElement;
+  lastTrigger: HTMLElement | null;
+}
+
+const activeMenus: ActiveMenuEntry[] = [];
+let protoPatchedProtos = new WeakSet<object>();
+
+function pruneActiveMenus() {
+  for (let i = activeMenus.length - 1; i >= 0; i--) {
+    const entry = activeMenus[i];
+    if (!entry.dom || entry.dom.isConnected === false) {
+      activeMenus.splice(i, 1);
+    }
+  }
+}
+
+function registerActiveMenu(menuObj: any) {
+  const dom: HTMLElement | undefined = menuObj?.dom;
+  if (!dom) return;
+  pruneActiveMenus();
+  const existing = activeMenus.find(e => e.menu === menuObj || e.dom === dom);
+  if (existing) {
+    existing.dom = dom;
+    return existing;
+  }
+  const entry: ActiveMenuEntry = { menu: menuObj, dom, lastTrigger: null };
+  const trackTrigger = (evt: Event) => {
+    const target = evt.target as HTMLElement | null;
+    const itemEl = target?.closest?.('.menu-item') as HTMLElement | null;
+    if (itemEl && dom.contains(itemEl)) entry.lastTrigger = itemEl;
+  };
+  if (typeof dom.addEventListener === 'function' && !(dom as any).__mmTriggerTracked) {
+    (dom as any).__mmTriggerTracked = true;
+    dom.addEventListener('mousemove', trackTrigger, true);
+    dom.addEventListener('mousedown', trackTrigger, true);
+    dom.addEventListener('click', trackTrigger, true);
+  }
+  activeMenus.push(entry);
+  if (typeof menuObj.onHide === 'function' && !menuObj.__mmActiveHideHooked) {
+    menuObj.__mmActiveHideHooked = true;
+    menuObj.onHide(() => {
+      const idx = activeMenus.findIndex(e => e.menu === menuObj || e.dom === dom);
+      if (idx >= 0) activeMenus.splice(idx);
+    });
+  }
+  return entry;
+}
+
 /**
  * Compute side-by-side submenu placement beside the parent menu card.
  * Prefers opening to the right; flips cleanly to the left when near the right viewport edge
@@ -55,11 +105,13 @@ export function computeSubmenuPosition(
 }
 
 function findTriggerItem(parentDom: HTMLElement, explicit?: HTMLElement | null): HTMLElement | null {
-  if (explicit && parentDom.contains(explicit)) return explicit;
+  if (explicit && parentDom.contains?.(explicit)) return explicit;
   return (
-    (parentDom.querySelector('.menu-item.selected') as HTMLElement | null) ||
-    (parentDom.querySelector('.menu-item.is-selected') as HTMLElement | null) ||
-    (parentDom.querySelector('.menu-item:hover') as HTMLElement | null)
+    (parentDom.querySelector?.('.menu-item.selected') as HTMLElement | null) ||
+    (parentDom.querySelector?.('.menu-item.is-selected') as HTMLElement | null) ||
+    (parentDom.querySelector?.('.menu-item:hover') as HTMLElement | null) ||
+    activeMenus.find(e => e.dom === parentDom)?.lastTrigger ||
+    null
   );
 }
 
@@ -73,19 +125,19 @@ export function positionSubmenuDom(
   triggerDom?: HTMLElement | null
 ) {
   if (!subDom || !parentDom || subDom === parentDom) return;
-  subDom.classList.add('mm-pane-menu', 'mm-pane-submenu');
+  subDom.classList?.add('mm-pane-menu', 'mm-pane-submenu');
 
   const doc = subDom.ownerDocument;
   const win = doc?.defaultView;
   const apply = () => {
-    if (!subDom.isConnected || !parentDom.isConnected) return false;
+    if (subDom.isConnected === false || parentDom.isConnected === false) return false;
     const parentRect = parentDom.getBoundingClientRect?.();
     const subRect = subDom.getBoundingClientRect?.();
     if (!parentRect || !subRect || parentRect.width <= 0) return false;
     const trigger = findTriggerItem(parentDom, triggerDom);
     const triggerRect = trigger?.getBoundingClientRect?.() || null;
-    const vw = doc.documentElement?.clientWidth || win?.innerWidth || 1280;
-    const vh = doc.documentElement?.clientHeight || win?.innerHeight || 800;
+    const vw = doc?.documentElement?.clientWidth || win?.innerWidth || 1280;
+    const vh = doc?.documentElement?.clientHeight || win?.innerHeight || 800;
     const pos = computeSubmenuPosition(parentRect, triggerRect, subRect, vw, vh, 6);
     const curLeft = parseFloat(subDom.style.left);
     const curTop = parseFloat(subDom.style.top);
@@ -115,7 +167,7 @@ export function positionSubmenuDom(
   const anySub = subDom as any;
   if (!anySub.__mmStyleGuard && typeof MutationObserver !== 'undefined') {
     const guard = new MutationObserver(() => {
-      if (!subDom.isConnected || !parentDom.isConnected) {
+      if (subDom.isConnected === false || parentDom.isConnected === false) {
         guard.disconnect();
         delete anySub.__mmStyleGuard;
         return;
@@ -127,17 +179,32 @@ export function positionSubmenuDom(
   }
 }
 
-function getSubmenu(item: any): any {
-  return item?.subMenu || item?.submenu || null;
+function collectItemSubmenus(item: any, ownerMenu: any): any[] {
+  const found: any[] = [];
+  if (!item || typeof item !== 'object') return found;
+  const pushIfMenu = (candidate: any) => {
+    if (!candidate || typeof candidate !== 'object' || candidate === ownerMenu || candidate === item) return;
+    if (typeof candidate.showAtPosition === 'function' || typeof candidate.showAtMouseEvent === 'function') {
+      if (!found.includes(candidate)) found.push(candidate);
+    }
+  };
+  pushIfMenu(item.subMenu);
+  pushIfMenu(item.submenu);
+  try {
+    for (const val of Object.values(item)) {
+      pushIfMenu(val);
+    }
+  } catch (_) {}
+  return found;
 }
 
 function disableNativeAndStyle(menuObj: any, isSubmenu: boolean) {
   if (!menuObj || typeof menuObj !== 'object') return;
   if (typeof menuObj.setUseNativeMenu === 'function') {
     try { menuObj.setUseNativeMenu(false); } catch (_) {}
-  } else {
-    menuObj.useNativeMenu = false;
   }
+  try { menuObj.useNativeMenu = false; } catch (_) {}
+  try { menuObj.isNative = false; } catch (_) {}
   const dom: HTMLElement | undefined = menuObj.dom;
   if (dom?.classList) {
     dom.classList.add('mm-pane-menu');
@@ -145,41 +212,80 @@ function disableNativeAndStyle(menuObj: any, isSubmenu: boolean) {
   }
 }
 
+function patchMenuPrototype(menuObj: any) {
+  const proto = menuObj && typeof menuObj === 'object' ? Object.getPrototypeOf(menuObj) : null;
+  if (!proto || proto === Object.prototype || protoPatchedProtos.has(proto)) return;
+  if (typeof proto.showAtPosition !== 'function' && typeof proto.showAtMouseEvent !== 'function') return;
+  protoPatchedProtos.add(proto);
+
+  const wrapProtoMethod = (methodName: 'showAtPosition' | 'showAtMouseEvent') => {
+    const orig = proto[methodName];
+    if (typeof orig !== 'function') return;
+    proto[methodName] = function (this: any, ...args: any[]) {
+      pruneActiveMenus();
+      // Only intercept menus spawned while one of our unified mindmap menus is currently open
+      if (activeMenus.length > 0 && !activeMenus.some(e => e.menu === this || (this.dom && e.dom === this.dom))) {
+        const parentEntry = activeMenus[activeMenus.length - 1];
+        disableNativeAndStyle(this, true);
+        attachSubmenuWrappers(this, parentEntry.menu);
+        const res = orig.apply(this, args);
+        disableNativeAndStyle(this, true);
+        if (this.dom && parentEntry.dom && parentEntry.dom.isConnected !== false) {
+          positionSubmenuDom(this.dom, parentEntry.dom, parentEntry.lastTrigger);
+          registerActiveMenu(this);
+        }
+        return res;
+      }
+      return orig.apply(this, args);
+    };
+  };
+
+  wrapProtoMethod('showAtMouseEvent');
+  wrapProtoMethod('showAtPosition');
+}
+
 function attachSubmenuWrappers(menuObj: any, parentMenuObj?: any, triggerItem?: any, visited = new Set<any>()) {
   if (!menuObj || typeof menuObj !== 'object' || visited.has(menuObj)) return;
   visited.add(menuObj);
+  patchMenuPrototype(menuObj);
   const isSub = !!parentMenuObj;
   disableNativeAndStyle(menuObj, isSub);
 
   if (isSub && !menuObj.__mmSubShowWrapped) {
     menuObj.__mmSubShowWrapped = true;
-    const origShowAtPos = typeof menuObj.showAtPosition === 'function' ? menuObj.showAtPosition.bind(menuObj) : null;
-    if (origShowAtPos) {
-      menuObj.showAtPosition = function (...args: any[]) {
+    const wrapSubShow = (methodName: 'showAtPosition' | 'showAtMouseEvent') => {
+      const orig = typeof menuObj[methodName] === 'function' ? menuObj[methodName].bind(menuObj) : null;
+      if (!orig) return;
+      menuObj[methodName] = function (...args: any[]) {
         disableNativeAndStyle(menuObj, true);
         attachSubmenuWrappers(menuObj, parentMenuObj, triggerItem);
-        const res = origShowAtPos(...args);
+        const res = orig(...args);
+        disableNativeAndStyle(menuObj, true);
         if (menuObj.dom && parentMenuObj?.dom) {
           positionSubmenuDom(menuObj.dom, parentMenuObj.dom, triggerItem?.dom);
+          registerActiveMenu(menuObj);
         }
         return res;
       };
-    }
+    };
+    wrapSubShow('showAtMouseEvent');
+    wrapSubShow('showAtPosition');
   }
 
   const items: any[] | undefined = menuObj.items;
   if (Array.isArray(items)) {
     for (const item of items) {
       if (!item || typeof item !== 'object') continue;
-      const sub = getSubmenu(item);
-      if (sub) attachSubmenuWrappers(sub, menuObj, item, visited);
+      for (const sub of collectItemSubmenus(item, menuObj)) {
+        attachSubmenuWrappers(sub, menuObj, item, visited);
+      }
       if (typeof item.setSubmenu === 'function' && !item.__mmSetSubWrapped) {
         item.__mmSetSubWrapped = true;
         const origSetSub = item.setSubmenu.bind(item);
         item.setSubmenu = function (...args: any[]) {
           const created = origSetSub(...args);
-          const targetSub = created || getSubmenu(item);
-          if (targetSub) attachSubmenuWrappers(targetSub, menuObj, item);
+          const subs = created ? [created] : collectItemSubmenus(item, menuObj);
+          for (const targetSub of subs) attachSubmenuWrappers(targetSub, menuObj, item);
           return created;
         };
       }
@@ -198,23 +304,24 @@ function startBodySubmenuObserver(rootMenu: any) {
   const openStack: HTMLElement[] = [rootDom];
   const pruneStack = () => {
     for (let i = openStack.length - 1; i >= 0; i--) {
-      if (!openStack[i].isConnected) openStack.splice(i, 1);
+      if (openStack[i].isConnected === false) openStack.splice(i, 1);
     }
   };
   const cleanup = () => {
     try { observer.disconnect(); } catch (_) {}
     if (rootMenu.__mmBodyObserver === observer) delete rootMenu.__mmBodyObserver;
+    pruneActiveMenus();
   };
 
   const handleAddedMenu = (node: HTMLElement) => {
-    if (!rootDom.isConnected) {
+    if (rootDom.isConnected === false) {
       cleanup();
       return;
     }
     if (node === rootDom) return;
     pruneStack();
     const parentDom = openStack[openStack.length - 1] || rootDom;
-    if (!parentDom.isConnected) {
+    if (parentDom.isConnected === false) {
       cleanup();
       return;
     }
@@ -241,7 +348,7 @@ function startBodySubmenuObserver(rootMenu: any) {
       });
     }
     pruneStack();
-    if (sawRootRemoved || !rootDom.isConnected) cleanup();
+    if (sawRootRemoved || rootDom.isConnected === false) cleanup();
   });
 
   observer.observe(doc.body, { childList: true });
@@ -254,8 +361,9 @@ function startBodySubmenuObserver(rootMenu: any) {
 }
 
 /**
- * Unify any Obsidian Menu and all its nested submenus (including those added later by core/plugins):
- * - Forces DOM card rendering (disables macOS native gray NSMenu)
+ * Unify any Obsidian Menu and all its nested submenus (including lazy click-created submenus
+ * like Obsidian's "Open current note's..." and "Copy path"):
+ * - Forces DOM card rendering on parent AND dynamically created child menus (disables macOS native NSMenu)
  * - Applies consistent Tencent-Docs white card `.mm-pane-menu` styling to main menu & submenus
  * - Positions all submenus cleanly beside their parent card (left/right flip), never overlapping it
  */
@@ -272,6 +380,8 @@ export function unifyMenu(menu: Menu): Menu {
       m[methodName] = function (...args: any[]) {
         attachSubmenuWrappers(m);
         const res = orig(...args);
+        disableNativeAndStyle(m, false);
+        registerActiveMenu(m);
         startBodySubmenuObserver(m);
         return res;
       };
