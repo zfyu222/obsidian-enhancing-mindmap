@@ -1061,14 +1061,14 @@ div.workspace-leaf-content[data-type="mindmap"] .livesync-status {
   padding: 13px 14px 10px; flex: 0 0 auto;
 }
 .mm-drawer-header h3 { margin: 0; font-size: 14.5px; font-weight: 650; color: var(--text-normal); letter-spacing: -0.01em; }
-.mm-drawer-close {
+.mm-drawer-header button.mm-drawer-close {
   width: 26px !important; height: 26px; min-width: 26px; padding: 0; margin: 0 !important;
-  border: none; border-radius: 7px; background: transparent; color: var(--text-muted);
-  font-size: 17px; line-height: 1; cursor: pointer; box-shadow: none;
+  border: none; border-radius: 7px; background: transparent !important; color: var(--text-muted);
+  font-size: 17px; line-height: 1; cursor: pointer; box-shadow: none !important;
   display: inline-flex; align-items: center; justify-content: center;
   transition: background-color 0.14s ease, color 0.14s ease;
 }
-.mm-drawer-close:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.mm-drawer-header button.mm-drawer-close:hover { background: var(--background-modifier-hover) !important; color: var(--text-normal); }
 .mm-segmented-tabs {
   display: flex; gap: 3px; margin: 0 14px 12px; padding: 3px;
   border-radius: 9px;

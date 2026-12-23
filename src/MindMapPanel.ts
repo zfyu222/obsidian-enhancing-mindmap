@@ -112,7 +112,6 @@ export default class MindMapPanel {
         close.type = 'button';
         close.className = 'mm-drawer-close';
         close.textContent = '×';
-        close.setAttribute('aria-label', t('Close mind map panel'));
         close.addEventListener('click', () => { this.hide(); map.focusAfterHistory(); });
         header.append(title, close);
         this.element.appendChild(header);

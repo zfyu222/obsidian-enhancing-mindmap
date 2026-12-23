@@ -564,8 +564,7 @@ export class MindMapView extends TextFileView implements HoverParent {
       this.outline.reveal();
     } else {
       this.mindmap.refresh();
-      const node = this.mindmap.selectNode;
-      if (node?.isShow()) this.mindmap.centerOnNode(node);
+      this.mindmap.fitToViewport?.();
     }
   }
 
@@ -955,6 +954,7 @@ export class MindMapView extends TextFileView implements HoverParent {
         new Notice(t('Click the node to graft under; Escape cancels'));
       }
       this.mindmap.refresh();
+      this.mindmap.fitToViewport?.();
       this.mindmap.view = this;
       this.toolbar?.update();
       this.pageTabs?.render();

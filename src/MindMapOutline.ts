@@ -126,6 +126,7 @@ export default class MindMapOutline {
 
       this.applySplitWidth(this.splitWidth);
       this.map.on('canvasBlankClick', this.handleCanvasBlankClick);
+      this.map.on('nodeSelectClick', this.handleCanvasNodeClick);
     }
     const header = this.make('div', 'mm-outline-header', this.element);
     const mode = this.make('div', 'mm-outline-mode', header);
@@ -303,6 +304,12 @@ export default class MindMapOutline {
     }
   };
 
+  private handleCanvasNodeClick = (evt?: any) => {
+    if (!this.isSplitVisible) return;
+    const node = (evt && typeof evt === 'object' && 'detail' in evt ? evt.detail : evt) || this.map.selectNode;
+    if (node) this.reveal(node, 'center');
+  };
+
   setSplitCollapsed(collapsed: boolean) {
     if (this.splitCollapsed === collapsed) return;
     this.splitCollapsed = collapsed;
@@ -410,6 +417,9 @@ export default class MindMapOutline {
       this.marked?.removeAttribute('aria-current');
       row?.setAttribute('aria-current', 'true');
       this.marked = row;
+      if (row && this.isSplitVisible) {
+        row.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }
     }
   }
 
@@ -957,8 +967,16 @@ export default class MindMapOutline {
       this.scope = undefined;
       this.render();
     }
-    const row = this.rows.get(node || this.selected());
-    row?.element.scrollIntoView({ block, inline: 'nearest' });
+    const target = node || this.selected();
+    const row = this.rows.get(target);
+    if (row) {
+      if (row.element !== this.marked) {
+        this.marked?.removeAttribute('aria-current');
+        row.element.setAttribute('aria-current', 'true');
+        this.marked = row.element;
+      }
+      row.element.scrollIntoView?.({ block, inline: 'nearest', behavior: block === 'center' ? 'smooth' : 'auto' });
+    }
   }
 
   destroy() {
@@ -968,6 +986,7 @@ export default class MindMapOutline {
     if (this.frame !== undefined) this.win.cancelAnimationFrame(this.frame);
     this.map.off('toolbarChange', this.queueRender);
     this.map.off('canvasBlankClick', this.handleCanvasBlankClick);
+    this.map.off('nodeSelectClick', this.handleCanvasNodeClick);
     this.view.removeChild(this.renderer);
     this.setActive(false);
     this.edgeToggle?.remove();
