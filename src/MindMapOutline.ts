@@ -65,8 +65,15 @@ export default class MindMapOutline {
   private fulltextActive = false;
   private fulltextOriginal = '';
   splitMode = false;
+  splitCollapsed = false;
   private tempHidden = false;
+  private splitWidth = 360;
+  private resizing = false;
+  private resizeStartX = 0;
+  private resizeStartWidth = 360;
   private splitButton?: HTMLButtonElement;
+  private resizeHandle?: HTMLElement;
+  private edgeToggle?: HTMLButtonElement;
   private readonly doc: Document;
   private readonly win: Window;
   private readonly renderer: Component;
@@ -101,6 +108,25 @@ export default class MindMapOutline {
     this.renderer = view.addChild(new Component());
     this.element = this.make('section', 'mm-outline', host);
     this.element.setAttribute('aria-label', t('Outline view'));
+    if (!Platform.isMobile) {
+      this.resizeHandle = this.make('div', 'mm-outline-resize-handle', this.element);
+      this.resizeHandle.setAttribute('role', 'separator');
+      this.resizeHandle.setAttribute('aria-orientation', 'vertical');
+      this.resizeHandle.addEventListener('mousedown', this.startResize);
+      this.resizeHandle.addEventListener('dblclick', () => this.applySplitWidth(360));
+
+      this.edgeToggle = this.doc.createElement('button');
+      this.edgeToggle.type = 'button';
+      this.edgeToggle.className = 'mm-panel-edge-toggle mm-outline-edge-toggle';
+      this.edgeToggle.innerHTML = '<svg viewBox="0 0 10 14" width="8" height="12" aria-hidden="true"><path d="M2 1.5L8.5 7L2 12.5Z" fill="currentColor"/></svg>';
+      this.edgeToggle.hidden = true;
+      this.edgeToggle.addEventListener('mousedown', e => e.preventDefault());
+      this.edgeToggle.addEventListener('click', () => this.setSplitCollapsed(!this.splitCollapsed));
+      this.host.appendChild(this.edgeToggle);
+
+      this.applySplitWidth(this.splitWidth);
+      this.map.on('canvasBlankClick', this.handleCanvasBlankClick);
+    }
     const header = this.make('div', 'mm-outline-header', this.element);
     const mode = this.make('div', 'mm-outline-mode', header);
     const current = this.make('span', 'mm-outline-current-mode', mode);
@@ -228,20 +254,91 @@ export default class MindMapOutline {
     return this.active && this.splitMode;
   }
 
+  get isSplitOwnedEdge(): boolean {
+    return this.active && this.splitMode && !this.tempHidden;
+  }
+
+  private applySplitWidth(width: number) {
+    const hostW = this.host?.clientWidth || 1200;
+    const maxW = Math.max(320, Math.min(760, Math.round(hostW * 0.72)));
+    const clamped = Math.max(240, Math.min(maxW, Math.round(width)));
+    this.splitWidth = clamped;
+    this.host?.style?.setProperty('--mm-split-outline-width', `${clamped}px`);
+  }
+
+  private startResize = (evt: MouseEvent) => {
+    if (evt.button !== 0 || !this.isSplitActive || this.tempHidden || this.splitCollapsed) return;
+    evt.preventDefault();
+    evt.stopPropagation();
+    this.resizing = true;
+    this.resizeStartX = evt.clientX;
+    this.resizeStartWidth = this.element.getBoundingClientRect?.().width || this.splitWidth;
+    this.host.parentElement?.classList.add('mm-outline-resizing');
+    this.doc.addEventListener('mousemove', this.moveResize);
+    this.doc.addEventListener('mouseup', this.endResize);
+  };
+
+  private moveResize = (evt: MouseEvent) => {
+    if (!this.resizing) return;
+    evt.preventDefault();
+    const deltaX = this.resizeStartX - evt.clientX;
+    this.applySplitWidth(this.resizeStartWidth + deltaX);
+  };
+
+  private endResize = () => {
+    if (!this.resizing) return;
+    this.resizing = false;
+    this.host.parentElement?.classList.remove('mm-outline-resizing');
+    this.doc.removeEventListener('mousemove', this.moveResize);
+    this.doc.removeEventListener('mouseup', this.endResize);
+  };
+
+  private handleCanvasBlankClick = () => {
+    if (this.active && this.splitMode && !this.tempHidden && !this.splitCollapsed) {
+      this.setSplitCollapsed(true);
+    }
+  };
+
+  setSplitCollapsed(collapsed: boolean) {
+    if (this.splitCollapsed === collapsed) return;
+    this.splitCollapsed = collapsed;
+    this.syncSplitChrome();
+    if (!collapsed && this.active) this.render();
+  }
+
   setTemporarilyHidden(hidden: boolean) {
     if (this.tempHidden === hidden) return;
     this.tempHidden = hidden;
-    this.element.hidden = hidden || !this.active;
-    this.host.parentElement?.classList.toggle('mm-outline-temp-hidden', hidden && this.active && this.splitMode);
-    if (!hidden && this.active) this.render();
+    this.syncSplitChrome();
+    if (!hidden && this.active && !this.splitCollapsed) this.render();
+  }
+
+  private syncSplitChrome() {
+    const splitOn = this.active && this.splitMode;
+    const hidePane = !this.active || this.tempHidden || (splitOn && this.splitCollapsed);
+    this.element.hidden = hidePane;
+    this.host.parentElement?.classList.toggle('mm-outline-mode-active', this.active);
+    this.host.parentElement?.classList.toggle('mm-outline-split', splitOn);
+    this.host.parentElement?.classList.toggle('mm-outline-temp-hidden', splitOn && this.tempHidden);
+    this.host.parentElement?.classList.toggle('mm-outline-split-collapsed', splitOn && !this.tempHidden && this.splitCollapsed);
+    this.splitButton?.setAttribute('aria-pressed', String(this.splitMode));
+    if (this.edgeToggle) {
+      const showToggle = splitOn && !this.tempHidden;
+      this.edgeToggle.hidden = !showToggle;
+      this.edgeToggle.classList.toggle('is-collapsed', this.splitCollapsed);
+      this.edgeToggle.setAttribute('aria-expanded', String(!this.splitCollapsed));
+      const label = t(this.splitCollapsed ? 'Expand mind map panel' : 'Collapse mind map panel');
+      this.edgeToggle.title = label;
+      this.edgeToggle.setAttribute('aria-label', label);
+    }
+    this.map.emit?.('splitOutlineVisibilityChange', splitOn && !this.tempHidden);
   }
 
   toggleSplit() {
     this.splitMode = !this.splitMode;
     this.tempHidden = false;
-    this.host.parentElement?.classList.remove('mm-outline-temp-hidden');
-    this.host.parentElement?.classList.toggle('mm-outline-split', this.active && this.splitMode);
-    this.splitButton?.setAttribute('aria-pressed', String(this.splitMode));
+    this.splitCollapsed = false;
+    this.syncSplitChrome();
     if (this.splitMode) {
       this.map.refresh();
       const cur = this.map.selectNode;
@@ -253,11 +350,8 @@ export default class MindMapOutline {
     if (!active) this.cancelDrag();
     this.active = active;
     this.tempHidden = false;
-    this.element.hidden = !active;
-    this.host.parentElement?.classList.remove('mm-outline-temp-hidden');
-    this.host.parentElement?.classList.toggle('mm-outline-mode-active', active);
-    this.host.parentElement?.classList.toggle('mm-outline-split', active && this.splitMode);
-    this.splitButton?.setAttribute('aria-pressed', String(this.splitMode));
+    this.splitCollapsed = false;
+    this.syncSplitChrome();
     if (active) this.render();
   }
 
@@ -860,12 +954,15 @@ export default class MindMapOutline {
   }
 
   destroy() {
+    this.endResize();
     this.clearDraftImages();
     this.win.removeEventListener('blur', this.cancelDrag);
     if (this.frame !== undefined) this.win.cancelAnimationFrame(this.frame);
     this.map.off('toolbarChange', this.queueRender);
+    this.map.off('canvasBlankClick', this.handleCanvasBlankClick);
     this.view.removeChild(this.renderer);
     this.setActive(false);
+    this.edgeToggle?.remove();
     this.element.remove();
   }
 }

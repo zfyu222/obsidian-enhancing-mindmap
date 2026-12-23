@@ -438,8 +438,14 @@ export class MindMapView extends TextFileView implements HoverParent {
   }
 
   private setOutlineMode(active: boolean) {
-    if (active && this.outlineMode && this.splitOutlineSuspendedByPanel) {
-      this.panel?.hide();
+    if (active && this.outlineMode) {
+      if (this.splitOutlineSuspendedByPanel) {
+        this.panel?.hide();
+        this.mindmap?.iconPanel?.hide?.();
+      }
+      if (this.outline?.splitCollapsed) {
+        this.outline.setSplitCollapsed(false);
+      }
       return;
     }
     if (!this.mindmap?.root || this.outlineMode === active || this.outline?.composing || this.mindmap.isComposing) return;
@@ -738,9 +744,9 @@ export class MindMapView extends TextFileView implements HoverParent {
       settings.open(); settings.openTabById(this.plugin.manifest.id);
     }, Platform.isMobile);
     this.splitOutlineSuspendedByPanel = false;
-    this.mindmap.on?.('panelVisibilityChange', (evt?: any) => {
-      const visible = evt && typeof evt === 'object' && 'detail' in evt ? !!evt.detail : !!evt;
-      if (visible) {
+    const syncSplitOutlineForDrawers = () => {
+      const anyRightDrawerOpen = (!!this.panel && !this.panel.element.hidden) || !!this.mindmap?.iconPanel?.isOpen;
+      if (anyRightDrawerOpen) {
         if (this.outline?.isSplitActive) {
           this.splitOutlineSuspendedByPanel = true;
           this.outline.setTemporarilyHidden(true);
@@ -751,7 +757,9 @@ export class MindMapView extends TextFileView implements HoverParent {
           this.outline.setTemporarilyHidden(false);
         }
       }
-    });
+    };
+    this.mindmap.on?.('panelVisibilityChange', syncSplitOutlineForDrawers);
+    this.mindmap.on?.('iconPanelVisibilityChange', syncSplitOutlineForDrawers);
     this.mindmap.iconPanel = new MindMapIconPanel(this.mindmap, body);
     this.mindmap.minimap = new MindMapMinimap(this.mindmap, body);
     this.mindmap.statusCapsule = new MindMapStatusCapsule(this, this.mindmap, body);

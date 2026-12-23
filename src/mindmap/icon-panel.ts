@@ -21,6 +21,7 @@ export default class MindMapIconPanel {
   private emojiPane!: HTMLElement;
   private swatchButtons: HTMLButtonElement[] = [];
   private iconButtons = new Map<string, HTMLButtonElement>();
+  private edgeToggle?: HTMLButtonElement;
 
   constructor(private map: MindMap, host: HTMLElement) {
     this.doc = host.ownerDocument;
@@ -28,6 +29,17 @@ export default class MindMapIconPanel {
     this.element.className = 'mm-icon-panel';
     this.element.setAttribute('aria-label', t('Icon panel'));
     this.element.hidden = true;
+
+    this.edgeToggle = this.doc.createElement('button');
+    this.edgeToggle.type = 'button';
+    this.edgeToggle.className = 'mm-panel-edge-toggle mm-icon-edge-toggle';
+    this.edgeToggle.innerHTML = '<svg viewBox="0 0 10 14" width="8" height="12" aria-hidden="true"><path d="M2 1.5L8.5 7L2 12.5Z" fill="currentColor"/></svg>';
+    this.edgeToggle.title = t('Close');
+    this.edgeToggle.setAttribute('aria-label', t('Close'));
+    this.edgeToggle.hidden = true;
+    this.edgeToggle.addEventListener('mousedown', e => e.preventDefault());
+    this.edgeToggle.addEventListener('click', () => this.hide());
+    host.appendChild(this.edgeToggle);
 
     const header = this.doc.createElement('div');
     header.className = 'mm-drawer-header';
@@ -72,6 +84,7 @@ export default class MindMapIconPanel {
     this.map.view?.panel?.hide?.();
     this.switchTab(tab);
     this.element.hidden = false;
+    if (this.edgeToggle) this.edgeToggle.hidden = false;
     this.syncSelection();
     this.map.emit?.('iconPanelVisibilityChange', true);
   }
@@ -79,6 +92,7 @@ export default class MindMapIconPanel {
   hide = () => {
     if (this.element.hidden) return;
     this.element.hidden = true;
+    if (this.edgeToggle) this.edgeToggle.hidden = true;
     this.map.emit?.('iconPanelVisibilityChange', false);
   };
 
@@ -267,6 +281,7 @@ export default class MindMapIconPanel {
     this.map.off('toolbarChange', this.syncSelection);
     this.map.off('mindMapChange', this.syncSelection);
     this.map.off('canvasBlankClick', this.hide);
+    this.edgeToggle?.remove();
     this.element.remove();
   }
 }

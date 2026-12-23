@@ -234,7 +234,7 @@ export default class MindMapPanel {
         // Capture the range before a number input or native color picker takes focus.
         this.element.addEventListener('pointerdown', this.captureRange, true);
         this.doc.addEventListener('selectionchange', this.selectionChange);
-        map.on('toolbarChange', this.update); map.on('mindMapChange', this.update); map.on('editStateChange', this.handleEditStateChange); map.on('nodeSelectClick', this.handleNodeSelectClick); map.on('canvasBlankClick', this.hide); map.on('iconPanelVisibilityChange', this.syncEdgeVisibility); map.appEl.addEventListener('input', this.selectionChange);
+        map.on('toolbarChange', this.update); map.on('mindMapChange', this.update); map.on('editStateChange', this.handleEditStateChange); map.on('nodeSelectClick', this.handleNodeSelectClick); map.on('canvasBlankClick', this.hide); map.on('iconPanelVisibilityChange', this.syncEdgeVisibility); map.on('splitOutlineVisibilityChange', this.syncEdgeVisibility); map.appEl.addEventListener('input', this.selectionChange);
         this.syncToggleVisual();
         this.update();
     }
@@ -1132,7 +1132,9 @@ export default class MindMapPanel {
     };
     private syncEdgeVisibility = () => {
         if (!this.edgeToggle) return;
-        this.edgeToggle.hidden = !!this.map.iconPanel?.isOpen;
+        const iconOpen = !!this.map.iconPanel?.isOpen;
+        const splitOwnsEdge = this.element.hidden && !!this.map.view?.outline?.isSplitOwnedEdge;
+        this.edgeToggle.hidden = iconOpen || splitOwnsEdge;
     };
     private syncToggleVisual() {
         const collapsed = this.element.hidden;
@@ -1208,6 +1210,7 @@ export default class MindMapPanel {
         this.map.off('nodeSelectClick', this.handleNodeSelectClick);
         this.map.off('canvasBlankClick', this.hide);
         this.map.off('iconPanelVisibilityChange', this.syncEdgeVisibility);
+        this.map.off('splitOutlineVisibilityChange', this.syncEdgeVisibility);
         this.edgeToggle?.remove();
         this.cancelFontSize();
         this.map.appEl.removeEventListener('click', this.canvasClick);

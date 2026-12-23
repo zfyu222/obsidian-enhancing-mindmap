@@ -1744,14 +1744,69 @@ div.workspace-leaf-content[data-type="mindmap"] .livesync-status {
 .mm-node.mm-drop-top { box-shadow: 0 -3px 0 0 var(--interactive-accent, #2563eb); }
 .mm-node.mm-drop-down { box-shadow: 0 3px 0 0 var(--interactive-accent, #2563eb); }
 
-/* P2: Desktop Split-Pane Outline (Left Outline + Right Live MindMap) */
+/* P2: Desktop Split-Pane Outline (Left Live MindMap + Right Resizable Split Outline) */
 .mm-outline-mode-active.mm-outline-split > .mm-toolbar { display: flex; }
 .mm-outline-mode-active.mm-outline-split > .mm-view-body > .mm-viewport {
   position: relative; visibility: visible; pointer-events: auto; flex: 1 1 0;
 }
 .mm-outline-mode-active.mm-outline-split > .mm-view-body > .mm-outline {
-  position: relative; inset: auto; flex: 0 0 340px; width: 340px;
-  border-right: 1px solid var(--background-modifier-border); z-index: 40;
+  position: relative; inset: auto;
+  flex: 0 0 var(--mm-split-outline-width, 360px);
+  width: var(--mm-split-outline-width, 360px);
+  min-width: 240px;
+  border-left: 1px solid var(--background-modifier-border);
+  border-right: none;
+  box-shadow: -6px 0 24px rgba(0, 0, 0, 0.06);
+  z-index: 40;
+}
+.mm-outline-mode-active.mm-outline-split.mm-outline-split-collapsed > .mm-view-body > .mm-outline {
+  display: none;
+}
+.mm-outline-resize-handle {
+  display: none;
+}
+.mm-outline-mode-active.mm-outline-split > .mm-view-body > .mm-outline > .mm-outline-resize-handle {
+  display: block;
+  position: absolute;
+  left: -4px;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  z-index: 50;
+}
+.mm-outline-mode-active.mm-outline-split > .mm-view-body > .mm-outline > .mm-outline-resize-handle::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: transparent;
+  transition: background-color 0.14s ease;
+}
+.mm-outline-mode-active.mm-outline-split > .mm-view-body > .mm-outline > .mm-outline-resize-handle:hover::after,
+.mm-outline-resizing .mm-outline-resize-handle::after {
+  background: var(--interactive-accent);
+}
+.mm-outline-resizing,
+.mm-outline-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+.mm-outline-edge-toggle {
+  right: var(--mm-split-outline-width, 360px);
+}
+.mm-outline-edge-toggle.is-collapsed {
+  right: 0;
+}
+.mm-icon-edge-toggle {
+  right: 284px;
+}
+.mm-outline-mode-active.mm-outline-split:not(.mm-outline-temp-hidden):not(.mm-outline-split-collapsed) .mm-floating-capsule,
+.mm-outline-mode-active.mm-outline-split:not(.mm-outline-temp-hidden):not(.mm-outline-split-collapsed) .mm-minimap,
+.mm-outline-mode-active.mm-outline-split:not(.mm-outline-temp-hidden):not(.mm-outline-split-collapsed) .mm-search-bar {
+  right: calc(var(--mm-split-outline-width, 360px) + 16px);
 }
 
 /* Panel inner controls & modern preset cards */
