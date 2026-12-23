@@ -204,11 +204,29 @@ function insertNodeImages(map: any, node: any) {
 export default class TextFormatMenu {
     element?: HTMLElement;
     private submenus: HTMLElement[] = [];
+    private submenuTriggers: HTMLElement[] = [];
+    private submenuCloseTimer?: ReturnType<typeof setTimeout>;
     private cleanup?: () => void;
     constructor(private map: any) {}
+    private cancelSubmenuClose() {
+        if (this.submenuCloseTimer !== undefined) {
+            clearTimeout(this.submenuCloseTimer);
+            this.submenuCloseTimer = undefined;
+        }
+    }
+    private scheduleSubmenuClose(fromLevel: number) {
+        this.cancelSubmenuClose();
+        this.submenuCloseTimer = setTimeout(() => {
+            this.submenuCloseTimer = undefined;
+            this.closeSubmenus(fromLevel);
+        }, 160);
+    }
     closeSubmenus(fromLevel = 0) {
+        this.cancelSubmenuClose();
         while (this.submenus.length > fromLevel) {
             this.submenus.pop()?.remove();
+            const trig = this.submenuTriggers.pop();
+            trig?.classList?.remove('is-submenu-open');
         }
     }
     close() {
@@ -233,10 +251,19 @@ export default class TextFormatMenu {
         if (!saved && (editing || target.closest?.('a, button, input'))) return false;
         const doc: Document = node.contentEl.ownerDocument, menu = doc.createElement('div');
         menu.className = 'mm-text-format-menu'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', t(saved ? 'Text format' : 'Outline node actions'));
+        menu.dataset.mmMenuLevel = '0';
+        menu.addEventListener('mouseenter', () => this.cancelSubmenuClose());
+        menu.addEventListener('mouseleave', (e: MouseEvent) => {
+            const rel = e.relatedTarget as Node | null;
+            if (rel && this.submenus.some(sub => sub.contains(rel))) return;
+            this.scheduleSubmenuClose(0);
+        });
         this.element = menu;
         const addAction = (parent: HTMLElement, label: string, run: () => void, disabled = false) => {
             const el = doc.createElement('button'); el.type = 'button'; el.textContent = label;
             el.disabled = disabled; el.setAttribute('role', 'menuitem');
+            const parentLevel = Number(parent.dataset?.mmMenuLevel || '0');
+            el.addEventListener('mouseenter', () => this.closeSubmenus(parentLevel));
             el.addEventListener('mousedown', e => e.preventDefault());
             el.addEventListener('click', () => { this.close(); run(); });
             parent.appendChild(el);
@@ -254,14 +281,25 @@ export default class TextFormatMenu {
             const arrow = doc.createElement('span'); arrow.className = 'mm-menu-arrow'; arrow.textContent = '▸';
             trigger.append(title, arrow);
             const open = () => {
+                this.cancelSubmenuClose();
+                if (this.submenuTriggers[level] === trigger && this.submenus[level]) return;
                 this.closeSubmenus(level);
                 const sub = doc.createElement('div');
                 sub.className = 'mm-text-format-menu mm-text-format-submenu';
                 sub.setAttribute('role', 'menu');
                 sub.setAttribute('aria-label', label);
+                sub.dataset.mmMenuLevel = String(level + 1);
+                sub.addEventListener('mouseenter', () => this.cancelSubmenuClose());
+                sub.addEventListener('mouseleave', (e: MouseEvent) => {
+                    const rel = e.relatedTarget as Node | null;
+                    if (rel && (trigger.contains(rel) || this.submenus.slice(level + 1).some(child => child.contains(rel)))) return;
+                    this.scheduleSubmenuClose(level);
+                });
                 build(sub);
                 doc.body.appendChild(sub);
                 this.submenus[level] = sub;
+                this.submenuTriggers[level] = trigger;
+                trigger.classList.add('is-submenu-open');
                 const rect = trigger.getBoundingClientRect();
                 const bounds = sub.getBoundingClientRect();
                 const vw = doc.documentElement.clientWidth, vh = doc.documentElement.clientHeight;

@@ -80,6 +80,8 @@ export default class MindMap {
     _spacePanDragged = false;
     _suppressContextUntil = 0;
     _suppressClickUntil = 0;
+    private _pendingNodeClick?: { node: INode; x: number; y: number; emitted?: boolean };
+    private _lastNodeSelectEmitAt = 0;
     _editorMouseDown = false;
     _editorDrag: { editor: HTMLElement; anchorNode?: Node; anchorOffset?: number; frame?: number; apply?: () => void } = null;
     _editorClickPending = false;
@@ -1756,8 +1758,16 @@ export default class MindMap {
             this._editorClickPending = false;
             return;
         }
-        // Leave browser caret placement and text selection inside the editor untouched.
-        if (this.isNodeEditorTarget(evt.target)) return;
+        // Leave browser caret placement and text selection inside the editor untouched,
+        // but still allow clicking an editing node to reopen the Format-Style panel if collapsed.
+        if (this.isNodeEditorTarget(evt.target)) {
+            const editingNode = this.editNode || this.selectNode;
+            if (editingNode && Date.now() - (this._lastNodeSelectEmitAt || 0) > 80) {
+                this._lastNodeSelectEmitAt = Date.now();
+                this.emit('nodeSelectClick', editingNode);
+            }
+            return;
+        }
         if (Date.now() < this._suppressClickUntil) { this._suppressClickUntil = 0; evt.preventDefault(); return; }
         var targetEl = evt.target as HTMLElement;
         if (this.grafts?.pending && targetEl && !targetEl.closest('a, .mm-node-bar, .mm-node-menu, .mm-node-note-btn')) {
@@ -1883,7 +1893,11 @@ export default class MindMap {
                 } else {
                     this.setSelectedNodes([node], node);
                 }
-                if (node) this.emit('nodeSelectClick', node);
+                if (node && Date.now() - (this._lastNodeSelectEmitAt || 0) > 80) {
+                    this._lastNodeSelectEmitAt = Date.now();
+                    this.emit('nodeSelectClick', node);
+                }
+                this._pendingNodeClick = undefined;
                 this._menuDom.style.display = 'none';
             } else {
                 this.clearSelectNode();
@@ -2000,11 +2014,19 @@ export default class MindMap {
     }
 
     appDragend(evt: MouseEvent) {
+        const pending = this._pendingNodeClick;
+        this._pendingNodeClick = undefined;
         this.drag = false;
         this._dragNodes = [];
         this.clearDragVisuals();
         this._indicateDom.style.display = 'none'
         this._menuDom.style.display = 'none';
+        if (pending && Math.hypot((evt?.clientX || 0) - pending.x, (evt?.clientY || 0) - pending.y) < 10 && !this.formatBrushActive) {
+            if (Date.now() - (this._lastNodeSelectEmitAt || 0) > 80) {
+                this._lastNodeSelectEmitAt = Date.now();
+                this.emit('nodeSelectClick', pending.node);
+            }
+        }
     }
 
     appDragover(evt: MouseEvent) {
@@ -2345,7 +2367,8 @@ export default class MindMap {
             return;
         }
         const target = evt.target as HTMLElement;
-        if (target.closest('.mm-node-menu, .mm-node-bar, .mm-node-note-btn, a, input, textarea, [contenteditable="true"]')) return;
+        this._pendingNodeClick = undefined;
+        if (target.closest('.mm-node-menu, .mm-node-bar, .mm-node-note-btn, .mm-node-add-btn, .mm-node-icons, a, input, textarea, [contenteditable="true"]')) return;
         if (evt.button === 2) {
             const content = target.closest('.mm-node-content');
             const selection = content?.ownerDocument?.defaultView?.getSelection();
@@ -2376,6 +2399,9 @@ export default class MindMap {
         const element = target.closest('.mm-node');
         if (element) {
             const node = this.getNodeById(element.getAttribute('data-id'));
+            if (node && !this.formatBrushActive && !this.relations?.pending && !this.grafts?.pending) {
+                this._pendingNodeClick = { node, x: evt.clientX, y: evt.clientY };
+            }
             if (!evt.ctrlKey && !evt.metaKey && !evt.shiftKey && !this.getSelectedNodes().includes(node)) this.setSelectedNodes([node], node);
             return;
         }
@@ -2393,15 +2419,28 @@ export default class MindMap {
         if (evt.type === 'blur') {
             this._editorMouseDown = false;
             this._editorClickPending = false;
+            this._pendingNodeClick = undefined;
             this.clearSpacePan();
         } else if ((evt as MouseEvent).button === 0 && this._spacePanning) {
             this._spacePanning = false;
+            this._pendingNodeClick = undefined;
             this.containerEL?.classList?.remove('mm-space-panning');
             this._suppressClickUntil = Date.now() + 150;
             return;
         } else if ((evt as MouseEvent).button === 0 && this._editorMouseDown) {
             this._editorMouseDown = false;
             this._editorClickPending = true;
+        } else if ((evt as MouseEvent).button === 0 && this._pendingNodeClick) {
+            const pending = this._pendingNodeClick;
+            this._pendingNodeClick = undefined;
+            const me = evt as MouseEvent;
+            const moved = Math.hypot((me.clientX || 0) - pending.x, (me.clientY || 0) - pending.y);
+            if (!this.drag && moved < 8 && !this.formatBrushActive && !this.relations?.pending && !this.grafts?.pending) {
+                if (Date.now() - (this._lastNodeSelectEmitAt || 0) > 80) {
+                    this._lastNodeSelectEmitAt = Date.now();
+                    this.emit('nodeSelectClick', pending.node);
+                }
+            }
         }
         if (this._selectionStart && (evt.type === 'blur' || (evt as MouseEvent).button === 0)) {
             if (this._selectionMoved) this._suppressClickUntil = Date.now() + 150;

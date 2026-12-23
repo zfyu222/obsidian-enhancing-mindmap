@@ -254,6 +254,10 @@ export default class MindMapOutline {
     return this.active && this.splitMode;
   }
 
+  get isSplitVisible(): boolean {
+    return this.active && this.splitMode && !this.tempHidden && !this.splitCollapsed;
+  }
+
   get isSplitOwnedEdge(): boolean {
     return this.active && this.splitMode && !this.tempHidden;
   }
@@ -635,6 +639,8 @@ export default class MindMapOutline {
     const node = this.selected();
     if (!node) return;
     const menu = new Menu(this.view.app);
+    (menu as any).setUseNativeMenu?.(false);
+    (menu as any).dom?.classList?.add('mm-pane-menu');
     if (node !== this.map.root && node !== this.scope) {
       menu.addItem(item => item.setTitle(t('Focus outline branch')).setIcon('list-tree').onClick(() => this.focusBranch(node)));
     }

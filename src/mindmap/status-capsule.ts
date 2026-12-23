@@ -157,6 +157,8 @@ export default class MindMapStatusCapsule {
     const app = (this.view as any).app;
     if (!app) return;
     const menu = new Menu(app);
+    (menu as any).setUseNativeMenu?.(false);
+    (menu as any).dom?.classList?.add('mm-pane-menu');
     menu.addItem(item => item.setTitle(t('Expand all node')).onClick(() => this.map.expandAllNodes()));
     menu.addItem(item => item.setTitle(t('Collapse all node')).onClick(() => this.map.collapseAllNodes()));
     menu.addSeparator();

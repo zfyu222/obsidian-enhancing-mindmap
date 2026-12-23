@@ -519,3 +519,65 @@ test('Unified document-level undo/redo covers fulltext edit, version restore (se
   view.clearDocumentRedo();
   assert.equal(view.canRedoDocument(), false);
 });
+
+test('Node click reliably emits nodeSelectClick on mousedown->mouseup even if native click is dropped, but ignores drag >= 8px', () => {
+  const MindMap = loadTs('src/mindmap/mindmap.ts', {
+    '../nodeStyles': loadTs('src/nodeStyles.ts'),
+    './StyleNodes': { default: class {}, ChangeNodeStyle: class {} },
+    './Cmds': { SetLayoutDirect: class {}, SetNodesExpansion: class {}, SetLevelExpansion: class {}, SetPageTheme: class {} },
+    './layout-config': loadTs('src/mindmap/layout-config.ts'),
+    './theme-config': loadTs('src/mindmap/theme-config.ts'),
+    './INode': { default: class {} },
+    '../summary/manager': { default: class {} },
+    '../relations/manager': { default: class {} },
+    '../boundaries/manager': { default: class {} },
+    '../grafts/manager': { default: class {} },
+    './keyword-highlights': { default: class {} },
+    './view-history': { default: class {} },
+    './text-format': { default: class {} },
+    './NodeNotePopover': { default: class {} },
+    './search-bar': { default: class {} },
+    './shortcuts-modal': { default: class {} },
+    './icon-panel': { default: class {} },
+    './minimap': { default: class {} },
+    './status-capsule': { default: class {} },
+    './node-note': loadTs('src/mindmap/node-note.ts'),
+    './style-clipboard': { styleClipboard: {} },
+    './Layout': { default: class {} },
+    'obsidian': { Notice: class {}, Platform: {} },
+    'svg.js': () => ({}),
+    '../MindMapView': { MindMapView: class {}, uuid: () => 'id' },
+    '../constants': loadTs('src/constants.ts'),
+    './Execute': { default: class {} },
+    './clipboard': { serializeSubtree: () => '', serializeForest: () => '', parseSubtree: () => [], clipboardAction: () => {} },
+    './selection': { selectionRoots: () => [], containsNode: () => false, selectionRect: () => ({}), intersectsRect: () => false },
+    '../pages/serialize': { treeMarkdown: () => '' },
+    './import/xmindZen': { default: {} },
+    'jszip': {},
+    'src/lang/helpers': { t: k => k }
+  }).default;
+
+  const emitted = [];
+  const fakeNode = { id: 'n1', data: { id: 'n1', text: 'Topic' } };
+  const nodeEl = { getAttribute: () => 'n1', closest: sel => sel === '.mm-node' ? nodeEl : null };
+  const map = Object.create(MindMap.prototype);
+  map.isNodeEditorTarget = () => false;
+  map.endEditorDrag = () => {};
+  map.getNodeById = () => fakeNode;
+  map.getSelectedNodes = () => [fakeNode];
+  map.setSelectedNodes = () => {};
+  map.emit = (ev, data) => emitted.push([ev, data]);
+
+  // 1. Small trackpad jitter (3px) between mousedown & mouseup still emits nodeSelectClick even without click event
+  map.appMouseDown({ button: 0, target: nodeEl, clientX: 200, clientY: 150 });
+  map.appMouseUp({ type: 'mouseup', button: 0, clientX: 202, clientY: 152 });
+  assert.equal(emitted.length, 1);
+  assert.equal(emitted[0][0], 'nodeSelectClick');
+  assert.equal(emitted[0][1], fakeNode);
+
+  // 2. Real drag (>= 8px) does NOT emit nodeSelectClick
+  map._lastNodeSelectEmitAt = 0;
+  map.appMouseDown({ button: 0, target: nodeEl, clientX: 200, clientY: 150 });
+  map.appMouseUp({ type: 'mouseup', button: 0, clientX: 220, clientY: 150 });
+  assert.equal(emitted.length, 1);
+});

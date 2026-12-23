@@ -152,6 +152,8 @@ export default class RelationManager {
         evt.preventDefault(); evt.stopPropagation();
         this.select(link.id);
         const menu = new Menu(app);
+        (menu as any).setUseNativeMenu?.(false);
+        (menu as any).dom?.classList?.add('mm-pane-menu');
         menu.addItem(item => item.setTitle(t('Edit relation label')).onClick(() => this.openLabelEditor(link, mid.x, mid.y)));
         menu.addItem(item => item.setTitle(t(link.lineStyle === 'solid' ? 'Dashed line' : 'Solid line'))
             .onClick(() => this.updateLink(link.id, { lineStyle: link.lineStyle === 'solid' ? 'dashed' : 'solid' })));

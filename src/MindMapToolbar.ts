@@ -232,10 +232,17 @@ export default class MindMapToolbar {
     this.update();
   }
 
+  private createStyledMenu(app: any): Menu {
+    const menu = new Menu(app);
+    (menu as any).setUseNativeMenu?.(false);
+    (menu as any).dom?.classList?.add('mm-pane-menu');
+    return menu;
+  }
+
   private showInsertMenu(event: MouseEvent) {
     const app = this.map.view?.app;
     if (!app) return;
-    const menu = new Menu(app);
+    const menu = this.createStyledMenu(app);
     const target = this.map.selectNode || this.map.root;
     menu.addItem(item => item.setTitle(t('Insert icon')).setIcon('smile').onClick(() => {
       this.map.iconPanel?.open('icon');
@@ -258,7 +265,7 @@ export default class MindMapToolbar {
   private showStructureMenu(event: MouseEvent) {
     const app = this.map.view?.app;
     if (!app) return;
-    const menu = new Menu(app);
+    const menu = this.createStyledMenu(app);
     const active = this.map.pageLayoutDirect || '';
     const defaultDirect = normalizeLayoutDirection(this.map.setting?.layoutDirect);
     menu.addItem(item => item
@@ -276,7 +283,7 @@ export default class MindMapToolbar {
   private showThemeMenu(event: MouseEvent) {
     const app = this.map.view?.app;
     if (!app) return;
-    const menu = new Menu(app);
+    const menu = this.createStyledMenu(app);
     const cur = this.map.pageTheme || {};
     const activePreset = cur.preset || DEFAULT_THEME_ID;
     for (const def of THEME_PRESETS) {

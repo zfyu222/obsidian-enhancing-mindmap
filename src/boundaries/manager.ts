@@ -219,6 +219,8 @@ export default class BoundaryManager {
     evt.stopPropagation();
     this.select(entry.id);
     const menu = new Menu(app);
+    (menu as any).setUseNativeMenu?.(false);
+    (menu as any).dom?.classList?.add('mm-pane-menu');
     menu.addItem(item => item.setTitle(t('Edit boundary title')).onClick(() => this.openTitleEditor(entry, boxX + 10, boxY)));
     menu.addItem(item => item.setTitle(t(entry.style === 'solid' ? 'Dashed border' : 'Solid border'))
       .onClick(() => this.updateBoundary(entry.id, { style: entry.style === 'solid' ? 'dashed' : 'solid' })));

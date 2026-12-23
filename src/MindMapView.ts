@@ -135,8 +135,21 @@ export class MindMapView extends TextFileView implements HoverParent {
 
   private exportingImage = false;
 
+  private applyUnifiedMenuStyle(menu: Menu) {
+    const m: any = menu;
+    if (typeof m?.setUseNativeMenu === 'function') m.setUseNativeMenu(false);
+    else if (m && typeof m === 'object') m.useNativeMenu = false;
+    m?.dom?.classList?.add('mm-pane-menu');
+    if (Array.isArray(m?.items)) {
+      for (const item of m.items) {
+        if (item?.submenu) this.applyUnifiedMenuStyle(item.submenu);
+      }
+    }
+  }
+
   showImageExportMenu(event: MouseEvent) {
     const menu = new Menu(this.app);
+    this.applyUnifiedMenuStyle(menu);
     const hasBranchSelection = !!this.mindmap?.getSelectedRoots().some(n => !n.data.isRoot);
     menu.addItem(item => item
       .setTitle(t('Copy image to clipboard'))
@@ -1360,7 +1373,6 @@ export class MindMapView extends TextFileView implements HoverParent {
   onPaneMenu(menu: Menu, source: string) {
     super.onPaneMenu(menu, source);
     if (source === 'more-options' || source === 'tab-header') {
-      (menu as any)?.dom?.classList?.add('mm-pane-menu');
       menu.addItem((item) => {
         item
           .setTitle(`${t("Open as markdown")}`)
@@ -1371,6 +1383,7 @@ export class MindMapView extends TextFileView implements HoverParent {
           });
       });
       this.dedupeAndEnhancePaneMenu(menu);
+      this.applyUnifiedMenuStyle(menu);
     }
   }
 

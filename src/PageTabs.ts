@@ -249,6 +249,8 @@ export default class PageTabs {
 
   private menu(id: string): Menu {
     const menu = new Menu((this.view as any).app);
+    (menu as any).setUseNativeMenu?.(false);
+    (menu as any).dom?.classList?.add('mm-pane-menu');
     menu.addItem(item => item.setTitle(t('New page')).setIcon('plus').onClick(() => this.view.addPage()));
     menu.addItem(item => item.setTitle(t('Rename page')).setIcon('pencil').onClick(() => this.startRename(id)));
     menu.addItem(item => item.setTitle(t('Delete page')).setIcon('trash').onClick(() => this.view.deletePage(id)));
