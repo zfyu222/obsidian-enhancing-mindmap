@@ -16,6 +16,8 @@ export default class PageTabs {
   private prev: HTMLButtonElement | null = null;
   private next: HTMLButtonElement | null = null;
   private renaming = '';
+  private resizeObserver: ResizeObserver | null = null;
+  private layoutRef: any = null;
 
   constructor(private view: MindMapView, host: HTMLElement, after?: HTMLElement | null) {
     this.doc = host.ownerDocument;
@@ -30,6 +32,47 @@ export default class PageTabs {
     if (after?.parentNode === host) host.insertBefore(this.element, after.nextSibling);
     else host.appendChild(this.element);
     this.render();
+    this.watchStatusBar();
+  }
+
+  /**
+   * Obsidian's status bar floats over the bottom-right corner of the workspace and would
+   * cover the right end of the page tab row. Reserve exactly the overlapped width as
+   * right padding so tabs stay fully visible and scroll instead of hiding behind it.
+   */
+  private watchStatusBar() {
+    const win = this.doc.defaultView;
+    if (!win) return;
+    const sync = () => this.syncStatusBarInset();
+    win.addEventListener('resize', sync);
+    this.onWinResize = sync;
+    if (typeof win.ResizeObserver === 'function') {
+      this.resizeObserver = new win.ResizeObserver(sync);
+      this.resizeObserver.observe(this.element);
+      const bar = this.doc.querySelector('.status-bar');
+      if (bar) this.resizeObserver.observe(bar);
+    }
+    const workspace = (this.view as any).app?.workspace;
+    if (workspace?.on) this.layoutRef = workspace.on('layout-change', () => setTimeout(sync, 0));
+    setTimeout(sync, 0);
+  }
+
+  private onWinResize: (() => void) | null = null;
+
+  private syncStatusBarInset() {
+    const bar = this.doc.querySelector('.status-bar') as HTMLElement | null;
+    let inset = 0;
+    if (bar && this.element.isConnected) {
+      const b = bar.getBoundingClientRect();
+      const p = this.element.getBoundingClientRect();
+      const overlapsVertically = b.height > 0 && b.width > 0 && b.bottom > p.top && b.top < p.bottom;
+      const overlapsHorizontally = b.left < p.right && b.right > p.left;
+      if (overlapsVertically && overlapsHorizontally) {
+        inset = Math.max(0, Math.min(p.right - b.left, p.width * 0.6));
+      }
+    }
+    this.element.style.setProperty('--mm-pages-inset', inset ? `${Math.ceil(inset)}px` : '0px');
+    this.updateScroll();
   }
 
   render() {
@@ -267,6 +310,12 @@ export default class PageTabs {
 
   destroy() {
     this.closeAllPopover();
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    if (this.onWinResize) this.doc.defaultView?.removeEventListener('resize', this.onWinResize);
+    this.onWinResize = null;
+    if (this.layoutRef) (this.view as any).app?.workspace?.offref?.(this.layoutRef);
+    this.layoutRef = null;
     this.element.remove();
   }
 }

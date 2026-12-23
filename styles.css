@@ -1199,7 +1199,7 @@ div.workspace-leaf-content[data-type="mindmap"] .livesync-status {
 .mm-pages {
   position: relative;
   display: flex; align-items: stretch; gap: 0;
-  padding: 0 8px 0 6px; height: 36px; flex: 0 0 auto;
+  padding: 0 calc(8px + var(--mm-pages-inset, 0px)) 0 6px; height: 36px; flex: 0 0 auto;
   background: var(--background-primary);
   border-top: 1px solid var(--background-modifier-border);
   user-select: none;
