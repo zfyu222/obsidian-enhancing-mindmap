@@ -79,6 +79,7 @@ export default class MindMapPanel {
     private themeLabel!: HTMLElement;
     private flyoutEl: HTMLElement | null = null;
     private activeFlyout: 'structure' | 'theme' | null = null;
+    private sheetExpanded = false;
     private themeCards: HTMLButtonElement[] = [];
     private layoutTiles: HTMLButtonElement[] = [];
     private lineStyleButtons: Record<BranchLineStyle, HTMLButtonElement> = {} as any;
@@ -104,6 +105,12 @@ export default class MindMapPanel {
         }
         host.appendChild(this.element);
 
+        if (mobile) {
+            this.element.classList.add('mm-mobile-panel'); this.element.hidden = true;
+            this.attachMobileSheetHandle(this.element, () => { this.hide(); map.focusAfterHistory(); });
+            map.appEl.addEventListener('click', this.canvasClick);
+        }
+
         const header = this.doc.createElement('div');
         header.className = 'mm-drawer-header';
         const title = this.doc.createElement('h3');
@@ -111,15 +118,12 @@ export default class MindMapPanel {
         const close = this.doc.createElement('button');
         close.type = 'button';
         close.className = 'mm-drawer-close';
+        close.setAttribute('aria-label', t('Close mind map panel'));
+        close.title = t('Close mind map panel');
         close.textContent = '×';
         close.addEventListener('click', () => { this.hide(); map.focusAfterHistory(); });
         header.append(title, close);
         this.element.appendChild(header);
-
-        if (mobile) {
-            this.element.classList.add('mm-mobile-panel'); this.element.hidden = true;
-            map.appEl.addEventListener('click', this.canvasClick);
-        }
 
         const tabs = this.doc.createElement('div');
         tabs.className = 'mm-segmented-tabs';
@@ -254,8 +258,63 @@ export default class MindMapPanel {
         this.stylePane.hidden = tab !== 'style';
         this.canvasPane.hidden = tab !== 'canvas';
     }
+    getActiveFlyout(): 'structure' | 'theme' | null {
+        return this.activeFlyout;
+    }
+    private attachMobileSheetHandle(sheetEl: HTMLElement, onDismiss: () => void) {
+        const handle = this.doc.createElement('button');
+        handle.type = 'button';
+        handle.className = 'mm-mobile-sheet-handle';
+        handle.setAttribute('aria-label', t('Toggle mind map panel'));
+        let dragStartY: number | null = null;
+        let dragMoved = false;
+        handle.addEventListener('touchstart', (e: TouchEvent) => {
+            if (!e.touches || e.touches.length !== 1) return;
+            dragStartY = e.touches[0].clientY;
+            dragMoved = false;
+        }, { passive: true });
+        handle.addEventListener('touchmove', (e: TouchEvent) => {
+            if (dragStartY === null || !e.touches || e.touches.length !== 1) return;
+            const dy = e.touches[0].clientY - dragStartY;
+            if (Math.abs(dy) >= 10) {
+                dragMoved = true;
+                e.preventDefault();
+            }
+        }, { passive: false });
+        handle.addEventListener('touchend', (e: TouchEvent) => {
+            if (dragStartY === null) return;
+            const endY = e.changedTouches?.[0]?.clientY ?? dragStartY;
+            const dy = endY - dragStartY;
+            dragStartY = null;
+            if (!dragMoved) return;
+            const isExpanded = sheetEl.classList.contains('is-expanded');
+            if (dy >= 64) {
+                if (isExpanded) sheetEl.classList.remove('is-expanded');
+                else onDismiss();
+            } else if (dy <= -36) {
+                sheetEl.classList.add('is-expanded');
+            } else if (dy >= 30 && isExpanded) {
+                sheetEl.classList.remove('is-expanded');
+            }
+        });
+        handle.addEventListener('click', () => {
+            if (dragMoved) { dragMoved = false; return; }
+            sheetEl.classList.toggle('is-expanded');
+        });
+        sheetEl.appendChild(handle);
+    }
     openCanvasFlyout(kind: 'structure' | 'theme') {
-        if (this.mobile) return;
+        if (this.mobile) {
+            const alreadySame = this.activeFlyout === kind;
+            if (alreadySame) {
+                this.closeFlyout();
+                return;
+            }
+            this.map.iconPanel?.hide?.();
+            this.update();
+            this.toggleFlyout(kind);
+            return;
+        }
         const alreadySame = !this.element.hidden && this.activeTab === 'canvas' && this.activeFlyout === kind;
         if (alreadySame) {
             this.closeFlyout();
@@ -365,9 +424,47 @@ export default class MindMapPanel {
         }
         this.closeFlyout();
         const flyout = this.doc.createElement('div');
-        flyout.className = `mm-canvas-flyout mm-canvas-flyout-${kind}`;
+        flyout.className = `mm-canvas-flyout mm-canvas-flyout-${kind}${this.mobile ? ' mm-mobile-flyout' : ''}`;
         flyout.setAttribute('role', 'dialog');
         flyout.addEventListener('mousedown', e => e.stopPropagation());
+        flyout.addEventListener('touchstart', e => e.stopPropagation(), { passive: true });
+
+        let contentHost: HTMLElement = flyout;
+        if (this.mobile) {
+            this.attachMobileSheetHandle(flyout, () => this.closeFlyout());
+            const header = this.doc.createElement('div');
+            header.className = 'mm-drawer-header mm-mobile-flyout-header';
+            const title = this.doc.createElement('h3');
+            title.textContent = t(kind === 'structure' ? 'Structure' : 'Theme');
+            const actions = this.doc.createElement('div');
+            actions.className = 'mm-mobile-flyout-actions';
+            const moreBtn = this.doc.createElement('button');
+            moreBtn.type = 'button';
+            moreBtn.className = 'mm-mobile-flyout-more';
+            moreBtn.textContent = t('Format settings');
+            moreBtn.addEventListener('click', () => {
+                this.closeFlyout();
+                this.map.iconPanel?.hide?.();
+                this.switchTab('canvas');
+                this.element.hidden = false;
+                this.userPinned = true;
+                this.syncToggleVisual();
+                this.update();
+            });
+            const closeBtn = this.doc.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'mm-drawer-close';
+            closeBtn.setAttribute('aria-label', t('Close mind map panel'));
+            closeBtn.textContent = '×';
+            closeBtn.addEventListener('click', () => this.closeFlyout());
+            actions.append(moreBtn, closeBtn);
+            header.append(title, actions);
+            flyout.appendChild(header);
+            const scrollBody = this.doc.createElement('div');
+            scrollBody.className = 'mm-flyout-body';
+            flyout.appendChild(scrollBody);
+            contentHost = scrollBody;
+        }
 
         if (kind === 'structure') {
             const groups: Array<{ titleKey: string; items: LayoutDirection[] }> = [
@@ -399,13 +496,13 @@ export default class MindMapPanel {
                         this.map.setLayoutDirect(direct);
                         this.map.focusAfterHistory();
                         this.update();
-                        this.closeFlyout();
+                        if (!this.mobile) this.closeFlyout();
                     });
                     this.layoutTiles.push(tile);
                     grid.appendChild(tile);
                 }
                 sec.append(heading, grid);
-                flyout.appendChild(sec);
+                contentHost.appendChild(sec);
             }
         } else {
             const groups: Array<{ titleKey: string; ids: string[] }> = [
@@ -435,39 +532,44 @@ export default class MindMapPanel {
                         if (this.pending || this.map.isComposing || this.map.themePreserved) return;
                         this.map.setPageTheme?.({ preset: def.id === DEFAULT_THEME_ID ? undefined : def.id });
                         this.update();
-                        this.closeFlyout();
+                        if (!this.mobile) this.closeFlyout();
                     });
                     this.themeCards.push(card);
                     grid.appendChild(card);
                 }
                 sec.append(heading, grid);
-                flyout.appendChild(sec);
+                contentHost.appendChild(sec);
             }
         }
 
         this.hostEl.appendChild(flyout);
-        // Align flyout vertically to the clicked trigger (Structure aligns to Structure, Theme aligns to Theme)
-        const triggerEl = kind === 'structure' ? this.structureTrigger : this.themeTrigger;
-        const hostRect = this.hostEl.getBoundingClientRect?.();
-        const trigRect = triggerEl?.getBoundingClientRect?.();
-        if (hostRect && trigRect && hostRect.height > 0 && trigRect.height > 0) {
-            const desiredTop = trigRect.top - hostRect.top - 12;
-            const flyoutH = flyout.offsetHeight || 360;
-            const maxTop = Math.max(8, hostRect.height - flyoutH - 12);
-            const clampedTop = Math.max(8, Math.min(desiredTop, maxTop));
-            flyout.style.top = `${Math.round(clampedTop)}px`;
+        if (!this.mobile) {
+            // Align flyout vertically to the clicked trigger (Structure aligns to Structure, Theme aligns to Theme)
+            const triggerEl = kind === 'structure' ? this.structureTrigger : this.themeTrigger;
+            const hostRect = this.hostEl.getBoundingClientRect?.();
+            const trigRect = triggerEl?.getBoundingClientRect?.();
+            if (hostRect && trigRect && hostRect.height > 0 && trigRect.height > 0) {
+                const desiredTop = trigRect.top - hostRect.top - 12;
+                const flyoutH = flyout.offsetHeight || 360;
+                const maxTop = Math.max(8, hostRect.height - flyoutH - 12);
+                const clampedTop = Math.max(8, Math.min(desiredTop, maxTop));
+                flyout.style.top = `${Math.round(clampedTop)}px`;
+            }
         }
         this.flyoutEl = flyout;
         this.activeFlyout = kind;
         this.structureTrigger?.classList.toggle('is-open', kind === 'structure');
         this.themeTrigger?.classList.toggle('is-open', kind === 'theme');
-        this.doc.addEventListener('mousedown', this.onFlyoutOutsideDown, true);
+        this.doc.addEventListener('pointerdown', this.onFlyoutOutsideDown, true);
         this.doc.addEventListener('keydown', this.onFlyoutKeyDown, true);
+        this.map.emit?.('panelVisibilityChange', true);
     }
-    private onFlyoutOutsideDown = (e: MouseEvent) => {
+    private onFlyoutOutsideDown = (e: Event) => {
         const target = e.target as Node | null;
         if (!target) return;
+        const el = (typeof (target as any)?.closest === 'function' ? target : (target as any)?.parentElement) as Element | null;
         if (this.flyoutEl?.contains(target) || this.structureTrigger?.contains(target) || this.themeTrigger?.contains(target)) return;
+        if (el?.closest?.('button[data-action="structure"], button[data-action="theme"]')) return;
         this.closeFlyout();
     };
     private onFlyoutKeyDown = (e: KeyboardEvent) => {
@@ -478,13 +580,15 @@ export default class MindMapPanel {
         }
     };
     closeFlyout() {
-        this.doc.removeEventListener('mousedown', this.onFlyoutOutsideDown, true);
+        const hadFlyout = !!this.flyoutEl || !!this.activeFlyout;
+        this.doc.removeEventListener('pointerdown', this.onFlyoutOutsideDown, true);
         this.doc.removeEventListener('keydown', this.onFlyoutKeyDown, true);
         this.flyoutEl?.remove();
         this.flyoutEl = null;
         this.activeFlyout = null;
         this.structureTrigger?.classList.remove('is-open');
         this.themeTrigger?.classList.remove('is-open');
+        if (hadFlyout) this.map.emit?.('panelVisibilityChange', !this.element.hidden);
     }
     private themeControls(parent: HTMLElement) {
         const section = this.doc.createElement('section');
@@ -780,6 +884,7 @@ export default class MindMapPanel {
         this.autoOpened = false;
         this.openedByClick = false;
         this.userPinned = false;
+        this.element.classList.remove('is-expanded');
         this.element.hidden = true;
         this.cancelFontSize();
         this.syncToggleVisual();
@@ -790,7 +895,11 @@ export default class MindMapPanel {
         const element = target.closest?.('.mm-node');
         const node = element && this.map.getNodeById(element.getAttribute('data-id'));
         if (node && this.map.getSelectedNodes().includes(node) && !target.closest('a, .mm-node-menu, .mm-node-bar')) {
-            this.element.hidden = false; this.update();
+            this.closeFlyout();
+            if (this.element.hidden) this.switchTab('style');
+            this.element.hidden = false;
+            this.syncToggleVisual();
+            this.update();
         } else if (!element) this.hide();
     };
     private cancelFontSize() {
@@ -1012,7 +1121,7 @@ export default class MindMapPanel {
             this.nodeDisRange.disabled = !ready || composing || !!this.map.themePreserved;
         }
         const nodes = ready ? this.map.getSelectedNodes() : [];
-        if (this.mobile && !nodes.length) this.hide();
+        if (this.mobile && !nodes.length && !this.userPinned && this.activeTab === 'style') this.hide();
         const presets = this.map.setting.nodeStylePresets || [];
         if (this.textSelection && (!this.textSelection.node.data.isEdit || this.map.getNodeById(this.textSelection.node.getId()) !== this.textSelection.node)) this.textSelection = undefined;
         if (this.sizeDraft && !this.sameSizeContext(this.sizeDraft)) this.cancelFontSize();

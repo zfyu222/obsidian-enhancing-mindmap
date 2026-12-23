@@ -107,6 +107,20 @@ export default class MindMap {
     exec: Exec;
     private zoomOffset?: { x: number; y: number };
     private zoomScrollExtent?: HTMLElement;
+    private _touchState?: {
+        mode: 'pan' | 'pinch';
+        startX: number;
+        startY: number;
+        lastX: number;
+        lastY: number;
+        moved: boolean;
+        startDist: number;
+        startScale: number;
+        vx: number;
+        vy: number;
+        lastTime: number;
+    };
+    private _touchInertiaRaf?: number;
     mindScale = 100;
     timeOut: any = null;
     _indicateDom:HTMLElement;
@@ -215,6 +229,9 @@ export default class MindMap {
 
         this.appKeydown = this.appKeydown.bind(this);
         this.appWheel = this.appWheel.bind(this);
+        this.appTouchStart = this.appTouchStart.bind(this);
+        this.appTouchMove = this.appTouchMove.bind(this);
+        this.appTouchEnd = this.appTouchEnd.bind(this);
         this.appMouseMove = this.appMouseMove.bind(this);
 
         this.appMouseDown = this.appMouseDown.bind(this);
@@ -408,6 +425,10 @@ export default class MindMap {
         document.addEventListener('compositionstart',this.compositionStart)
         document.addEventListener('compositionend',this.compositionEnd)
         this.containerEL.addEventListener('wheel', this.appWheel, { passive: false });
+        this.containerEL.addEventListener('touchstart', this.appTouchStart, { passive: false });
+        this.containerEL.addEventListener('touchmove', this.appTouchMove, { passive: false });
+        this.containerEL.addEventListener('touchend', this.appTouchEnd);
+        this.containerEL.addEventListener('touchcancel', this.appTouchEnd);
 
         if(Platform.isDesktop){
             this.appEl.addEventListener('mousedown', this.appMouseDown);
@@ -445,6 +466,12 @@ export default class MindMap {
         document.removeEventListener('compositionend',this.compositionEnd)
 
         this.containerEL.removeEventListener('wheel', this.appWheel);
+        this.containerEL.removeEventListener('touchstart', this.appTouchStart);
+        this.containerEL.removeEventListener('touchmove', this.appTouchMove);
+        this.containerEL.removeEventListener('touchend', this.appTouchEnd);
+        this.containerEL.removeEventListener('touchcancel', this.appTouchEnd);
+        this.stopTouchInertia();
+        this._touchState = undefined;
         this.zoomScrollExtent?.remove();
         this.zoomScrollExtent = undefined;
 
@@ -2498,7 +2525,244 @@ export default class MindMap {
         }
     }
 
+    stopTouchInertia() {
+        if (this._touchInertiaRaf !== undefined && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(this._touchInertiaRaf);
+        }
+        this._touchInertiaRaf = undefined;
+    }
+
+    private isTouchControlTarget(target: EventTarget | null): boolean {
+        if (this.isNodeEditorTarget(target)) return true;
+        const el = (typeof (target as any)?.closest === 'function' ? target : (target as any)?.parentElement) as Element | null;
+        if (!el || typeof el.closest !== 'function') return false;
+        return !!el.closest('input, textarea, select, [contenteditable="true"], .mm-node-note-popover, .mm-node-menu, .mm-context-menu');
+    }
+
+    panBy(dx: number, dy: number) {
+        if (!dx && !dy) return;
+        const vp = this.containerEL;
+        if (!vp) return;
+        const curOx = this.zoomOffset?.x || 0;
+        const curOy = this.zoomOffset?.y || 0;
+        const targetLeft = vp.scrollLeft - curOx - dx;
+        const targetTop = vp.scrollTop - curOy - dy;
+        const hasScrollX = (vp.scrollWidth || 0) > (vp.clientWidth || 0);
+        const hasScrollY = (vp.scrollHeight || 0) > (vp.clientHeight || 0);
+        const maxLeft = hasScrollX ? (vp.scrollWidth - vp.clientWidth) : Math.max(0, targetLeft);
+        const maxTop = hasScrollY ? (vp.scrollHeight - vp.clientHeight) : Math.max(0, targetTop);
+        const nextScrollLeft = Math.max(0, Math.min(maxLeft, targetLeft));
+        const nextScrollTop = Math.max(0, Math.min(maxTop, targetTop));
+        let nextOx = nextScrollLeft - targetLeft;
+        let nextOy = nextScrollTop - targetTop;
+        const boundX = Math.max(Math.abs(curOx), (vp.clientWidth || 360) * 0.6);
+        const boundY = Math.max(Math.abs(curOy), (vp.clientHeight || 640) * 0.6);
+        nextOx = Math.max(-boundX, Math.min(boundX, nextOx));
+        nextOy = Math.max(-boundY, Math.min(boundY, nextOy));
+        vp.scrollLeft = nextScrollLeft;
+        vp.scrollTop = nextScrollTop;
+        const hasOffset = Math.abs(nextOx) > 0.25 || Math.abs(nextOy) > 0.25;
+        if (hasOffset || this.zoomOffset) {
+            this.zoomOffset = hasOffset ? { x: nextOx, y: nextOy } : undefined;
+            const s = (this.mindScale || 100) / 100;
+            const tr = this.zoomOffset ? `translate(${this.zoomOffset.x}px, ${this.zoomOffset.y}px) ` : '';
+            this.appEl.style.transform = `${tr}scale(${s})`;
+        }
+        this.emit('statusChange');
+        this.viewHistory?.changed();
+    }
+
+    private startTouchInertia(vx: number, vy: number) {
+        if (typeof requestAnimationFrame !== 'function') return;
+        const maxV = 2.6;
+        const speed = Math.hypot(vx, vy);
+        if (speed <= 0.18) return;
+        if (speed > maxV) {
+            const ratio = maxV / speed;
+            vx *= ratio;
+            vy *= ratio;
+        }
+        let curVx = vx;
+        let curVy = vy;
+        let lastTime = Date.now();
+        const step = () => {
+            if (this.disposed) {
+                this._touchInertiaRaf = undefined;
+                return;
+            }
+            const now = Date.now();
+            const dt = Math.min(32, Math.max(1, now - lastTime));
+            lastTime = now;
+            const decay = Math.pow(0.92, dt / 16);
+            curVx *= decay;
+            curVy *= decay;
+            if (Math.hypot(curVx, curVy) < 0.04) {
+                this._touchInertiaRaf = undefined;
+                return;
+            }
+            this.panBy(curVx * dt, curVy * dt);
+            this._touchInertiaRaf = requestAnimationFrame(step);
+        };
+        this._touchInertiaRaf = requestAnimationFrame(step);
+    }
+
+    appTouchStart(evt: TouchEvent) {
+        this.stopTouchInertia();
+        const touches = evt.touches;
+        if (!touches || !touches.length) return;
+        if (touches.length >= 2) {
+            if (this.isNodeEditorTarget(evt.target)) return;
+            evt.preventDefault();
+            const t1 = touches[0];
+            const t2 = touches[1];
+            const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+            const midX = (t1.clientX + t2.clientX) / 2;
+            const midY = (t1.clientY + t2.clientY) / 2;
+            this._touchState = {
+                mode: 'pinch',
+                startX: midX,
+                startY: midY,
+                lastX: midX,
+                lastY: midY,
+                moved: true,
+                startDist: Math.max(1, dist),
+                startScale: this.mindScale || 100,
+                vx: 0,
+                vy: 0,
+                lastTime: Date.now()
+            };
+            return;
+        }
+        if (this.isTouchControlTarget(evt.target)) return;
+        const t = touches[0];
+        this._touchState = {
+            mode: 'pan',
+            startX: t.clientX,
+            startY: t.clientY,
+            lastX: t.clientX,
+            lastY: t.clientY,
+            moved: false,
+            startDist: 0,
+            startScale: this.mindScale || 100,
+            vx: 0,
+            vy: 0,
+            lastTime: Date.now()
+        };
+    }
+
+    appTouchMove(evt: TouchEvent) {
+        const touches = evt.touches;
+        if (!touches || !touches.length) return;
+        if (touches.length >= 2) {
+            if (this.isNodeEditorTarget(evt.target)) return;
+            evt.preventDefault();
+            const t1 = touches[0];
+            const t2 = touches[1];
+            const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+            const midX = (t1.clientX + t2.clientX) / 2;
+            const midY = (t1.clientY + t2.clientY) / 2;
+            if (!this._touchState || this._touchState.mode !== 'pinch') {
+                this._touchState = {
+                    mode: 'pinch',
+                    startX: midX,
+                    startY: midY,
+                    lastX: midX,
+                    lastY: midY,
+                    moved: true,
+                    startDist: Math.max(1, dist),
+                    startScale: this.mindScale || 100,
+                    vx: 0,
+                    vy: 0,
+                    lastTime: Date.now()
+                };
+                return;
+            }
+            const dx = midX - this._touchState.lastX;
+            const dy = midY - this._touchState.lastY;
+            if (dx || dy) this.panBy(dx, dy);
+            if (this._touchState.startDist > 8 && dist > 8) {
+                const nextScale = this._touchState.startScale * (dist / this._touchState.startDist);
+                this.scale(nextScale, { clientX: midX, clientY: midY });
+            }
+            this._touchState.lastX = midX;
+            this._touchState.lastY = midY;
+            this._touchState.moved = true;
+            this._touchState.lastTime = Date.now();
+            return;
+        }
+        const st = this._touchState;
+        if (!st) return;
+        const t = touches[0];
+        if (st.mode === 'pinch') {
+            evt.preventDefault();
+            st.mode = 'pan';
+            st.lastX = t.clientX;
+            st.lastY = t.clientY;
+            st.vx = 0;
+            st.vy = 0;
+            st.lastTime = Date.now();
+            return;
+        }
+        if (!st.moved) {
+            if (Math.hypot(t.clientX - st.startX, t.clientY - st.startY) < 6) return;
+            st.moved = true;
+            st.lastX = t.clientX;
+            st.lastY = t.clientY;
+            st.lastTime = Date.now();
+            evt.preventDefault();
+            return;
+        }
+        evt.preventDefault();
+        const now = Date.now();
+        const dx = t.clientX - st.lastX;
+        const dy = t.clientY - st.lastY;
+        const dt = Math.max(1, now - st.lastTime);
+        st.vx = st.vx * 0.45 + (dx / dt) * 0.55;
+        st.vy = st.vy * 0.45 + (dy / dt) * 0.55;
+        st.lastX = t.clientX;
+        st.lastY = t.clientY;
+        st.lastTime = now;
+        this.panBy(dx, dy);
+    }
+
+    appTouchEnd(evt: TouchEvent) {
+        const st = this._touchState;
+        if (!st) return;
+        const touches = evt.touches;
+        if (touches && touches.length >= 2) {
+            const t1 = touches[0];
+            const t2 = touches[1];
+            st.mode = 'pinch';
+            st.startDist = Math.max(1, Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY));
+            st.startScale = this.mindScale || 100;
+            st.lastX = (t1.clientX + t2.clientX) / 2;
+            st.lastY = (t1.clientY + t2.clientY) / 2;
+            st.moved = true;
+            st.vx = 0;
+            st.vy = 0;
+            return;
+        }
+        if (touches && touches.length === 1) {
+            const t = touches[0];
+            st.mode = 'pan';
+            st.lastX = t.clientX;
+            st.lastY = t.clientY;
+            st.vx = 0;
+            st.vy = 0;
+            st.lastTime = Date.now();
+            return;
+        }
+        this._touchState = undefined;
+        if (st.moved) {
+            this._suppressClickUntil = Date.now() + 260;
+            if (st.mode === 'pan' && evt.type !== 'touchcancel' && (Date.now() - st.lastTime) < 90) {
+                this.startTouchInertia(st.vx, st.vy);
+            }
+        }
+    }
+
     appWheel(evt: WheelEvent) {
+        this.stopTouchInertia();
         if (evt.defaultPrevented) return;
         const unit = evt.deltaMode === 2 ? (this.containerEL.clientHeight || 600) :
             evt.deltaMode === 1 ? 16 : 1;

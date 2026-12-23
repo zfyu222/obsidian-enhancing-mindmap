@@ -1002,3 +1002,119 @@ test('Node note popover anchors directly to the right of the note icon and never
   );
   assert.equal(p3.left, 1360 - 390 - 8);
 });
+
+test('Mobile touch gestures support single-finger pan and two-finger pinch zoom without breaking text editing', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/mindmap/mindmap.ts'), 'utf8');
+  assert.match(src, /addEventListener\('touchstart',\s*this\.appTouchStart,\s*\{\s*passive:\s*false\s*\}\)/);
+  assert.match(src, /addEventListener\('touchmove',\s*this\.appTouchMove,\s*\{\s*passive:\s*false\s*\}\)/);
+  assert.match(src, /removeEventListener\('touchstart',\s*this\.appTouchStart\)/);
+
+  // Extract pure logic via MindMap prototype methods using a lightweight harness
+  const ts = require('typescript');
+  const transpiled = ts.transpileModule(src, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true }
+  }).outputText;
+  const noop = () => {};
+  const stub = new Proxy(function () {}, {
+    get: () => stub,
+    apply: () => ({}),
+    construct: () => ({})
+  });
+  const fakeReq = id => {
+    if (id === 'obsidian') return { Notice: class {}, Menu: class {}, Platform: { isDesktop: false, isMobile: true }, MarkdownRenderer: {} };
+    return stub;
+  };
+  const mod = { exports: {} };
+  new Function('require', 'module', 'exports', transpiled)(fakeReq, mod, mod.exports);
+  const MindMap = mod.exports.default;
+
+  const events = [];
+  const vp = {
+    scrollLeft: 1000,
+    scrollTop: 800,
+    scrollWidth: 8000,
+    scrollHeight: 8000,
+    clientWidth: 390,
+    clientHeight: 640,
+    clientLeft: 0,
+    clientTop: 0,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 640 }),
+    ownerDocument: null
+  };
+  const fakeMap = Object.create(MindMap.prototype);
+  fakeMap.containerEL = vp;
+  fakeMap.appEl = {
+    style: {},
+    getBoundingClientRect: () => ({ left: -vp.scrollLeft + (fakeMap.zoomOffset?.x || 0), top: -vp.scrollTop + (fakeMap.zoomOffset?.y || 0), width: 8000, height: 8000 })
+  };
+  fakeMap.mindScale = 100;
+  fakeMap.disposed = false;
+  fakeMap._suppressClickUntil = 0;
+  fakeMap.isNodeEditorTarget = target => !!(target && target.isEditor);
+  fakeMap.emit = name => events.push(name);
+  fakeMap.viewHistory = { changed: noop };
+
+  // 1. Single-finger pan: small movement (<6px) does not pan or preventDefault
+  let prevented = false;
+  fakeMap.appTouchStart({ touches: [{ clientX: 200, clientY: 300 }], target: {}, preventDefault: () => { prevented = true; } });
+  fakeMap.appTouchMove({ touches: [{ clientX: 203, clientY: 302 }], target: {}, preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, false);
+  assert.equal(vp.scrollLeft, 1000);
+
+  // Larger movement (>=6px) activates pan, then moves canvas smoothly
+  fakeMap.appTouchMove({ touches: [{ clientX: 215, clientY: 310 }], target: {}, preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true);
+  fakeMap.appTouchMove({ touches: [{ clientX: 265, clientY: 340 }], target: {}, preventDefault: () => { prevented = true; } });
+  // Dragging finger right (+50) and down (+30) reduces scrollLeft/scrollTop
+  assert.equal(vp.scrollLeft, 950);
+  assert.equal(vp.scrollTop, 770);
+  fakeMap.appTouchEnd({ touches: [], type: 'touchend' });
+  assert.ok(fakeMap._suppressClickUntil > Date.now());
+
+  // 2. Two-finger pinch zoom scales proportionally around midpoint
+  const beforeScale = fakeMap.mindScale;
+  let pinchPrevented = false;
+  fakeMap.appTouchStart({
+    touches: [{ clientX: 150, clientY: 300 }, { clientX: 250, clientY: 300 }],
+    target: {},
+    preventDefault: () => { pinchPrevented = true; }
+  });
+  assert.equal(pinchPrevented, true);
+  fakeMap.appTouchMove({
+    touches: [{ clientX: 100, clientY: 300 }, { clientX: 300, clientY: 300 }],
+    target: {},
+    preventDefault: () => {}
+  });
+  assert.equal(Math.round(fakeMap.mindScale), Math.round(beforeScale * 2));
+
+  // Transitioning from 2 fingers to 1 finger keeps gesture continuous without jumping
+  const leftBeforeDrop = vp.scrollLeft;
+  fakeMap.appTouchEnd({ touches: [{ clientX: 100, clientY: 300 }], type: 'touchend' });
+  assert.equal(vp.scrollLeft, leftBeforeDrop);
+  fakeMap.appTouchEnd({ touches: [], type: 'touchend' });
+
+  // 3. Touch inside node editor is never hijacked
+  const leftEditor = vp.scrollLeft;
+  fakeMap.appTouchStart({ touches: [{ clientX: 100, clientY: 100 }], target: { isEditor: true }, preventDefault: () => {} });
+  fakeMap.appTouchMove({ touches: [{ clientX: 180, clientY: 180 }], target: { isEditor: true }, preventDefault: () => {} });
+  assert.equal(vp.scrollLeft, leftEditor);
+});
+
+test('Mobile format panel and structure/theme pickers open full-height bottom sheets without capsule overlap', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
+  assert.match(css, /\.is-mobile\s+\.mm-viewport\s*\{\s*touch-action:\s*none;/);
+  assert.match(css, /\.mm-side-panel\.mm-mobile-panel,\s*\.mm-icon-panel\.mm-mobile-panel\s*\{[\s\S]*height:\s*min\(62%,\s*520px\)/);
+  assert.match(css, /\.mm-canvas-flyout\.mm-mobile-flyout\s*\{[\s\S]*height:\s*min\(62%,\s*520px\)/);
+  assert.match(css, /\.mm-view-body:has\(\.mm-mobile-panel:not\(\[hidden\]\)\)\s+\.mm-floating-capsule/);
+  assert.match(css, /\.mm-view-body:has\(\.mm-side-panel:not\(\[hidden\]\):not\(\.mm-mobile-panel\)\)\s+\.mm-floating-capsule/);
+
+  const panelSrc = fs.readFileSync(path.join(__dirname, '..', 'src/MindMapPanel.ts'), 'utf8');
+  assert.doesNotMatch(panelSrc, /openCanvasFlyout\(kind:\s*'structure'\s*\|\s*'theme'\)\s*\{\s*if\s*\(this\.mobile\)\s*return;/);
+  assert.match(panelSrc, /mm-mobile-flyout/);
+  assert.match(panelSrc, /mm-mobile-sheet-handle/);
+  assert.match(panelSrc, /if\s*\(this\.mobile\s*&&\s*!nodes\.length\s*&&\s*!this\.userPinned\s*&&\s*this\.activeTab\s*===\s*'style'\)\s*this\.hide\(\);/);
+
+  const iconSrc = fs.readFileSync(path.join(__dirname, '..', 'src/mindmap/icon-panel.ts'), 'utf8');
+  assert.match(iconSrc, /mm-mobile-panel/);
+  assert.match(iconSrc, /mm-mobile-sheet-handle/);
+});

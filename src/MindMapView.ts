@@ -883,7 +883,7 @@ export class MindMapView extends TextFileView implements HoverParent {
     };
     this.mindmap.on?.('panelVisibilityChange', syncSplitOutlineForDrawers);
     this.mindmap.on?.('iconPanelVisibilityChange', syncSplitOutlineForDrawers);
-    this.mindmap.iconPanel = new MindMapIconPanel(this.mindmap, body);
+    this.mindmap.iconPanel = new MindMapIconPanel(this.mindmap, body, Platform.isMobile);
     this.mindmap.minimap = new MindMapMinimap(this.mindmap, body);
     this.mindmap.statusCapsule = new MindMapStatusCapsule(this, this.mindmap, body);
     this.mindmap.searchBar = new MindMapSearchBar(this.mindmap, body);

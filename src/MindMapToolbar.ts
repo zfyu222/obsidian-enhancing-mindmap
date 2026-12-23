@@ -62,8 +62,15 @@ export default class MindMapToolbar {
     if (this.buttons.delete) {
       this.buttons.delete.disabled = !roots.some(node => !node.data.isRoot || node.data.summaryRoot);
     }
-    if (this.buttons.structure) this.buttons.structure.disabled = !ready || !!map.layoutPreserved;
-    if (this.buttons.theme) this.buttons.theme.disabled = !ready || !!map.themePreserved;
+    const activeFlyout = map.view?.panel?.getActiveFlyout?.() || null;
+    if (this.buttons.structure) {
+      this.buttons.structure.disabled = !ready || !!map.layoutPreserved;
+      this.buttons.structure.setAttribute('aria-pressed', String(activeFlyout === 'structure'));
+    }
+    if (this.buttons.theme) {
+      this.buttons.theme.disabled = !ready || !!map.themePreserved;
+      this.buttons.theme.setAttribute('aria-pressed', String(activeFlyout === 'theme'));
+    }
     if (this.buttons.panel) {
       const open = !!map.view?.panel && !map.view.panel.element.hidden;
       this.buttons.panel.setAttribute('aria-pressed', String(open));
