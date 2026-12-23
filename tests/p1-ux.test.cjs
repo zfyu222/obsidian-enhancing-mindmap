@@ -55,9 +55,11 @@ test('node-icons supports Tencent Docs categories, exclusive groups, color tinti
   assert.ok(icons.renderIconSvg(withColor[1]).includes('#2563eb'));
 });
 
-test('theme-config supports 7 themes, line styles, rainbow toggle, spacing and Markdown round-trip', () => {
+test('theme-config supports 13 themes with Morandi default, line styles, rainbow toggle, spacing and Markdown round-trip', () => {
   const theme = loadTs('src/mindmap/theme-config.ts');
-  assert.equal(theme.THEME_PRESETS.length, 7);
+  assert.equal(theme.THEME_PRESETS.length, 13);
+  assert.equal(theme.DEFAULT_THEME_ID, 'morandi');
+  assert.equal(theme.getThemePreset().id, 'morandi');
   const cfg = { preset: 'business-blue', lineStyle: 'polyline', rainbow: false, levelDis: 60, nodeDis: 18 };
   const md = `# Root\n\n${theme.themeMarkdown(cfg)}`;
   const extracted = theme.extractPageTheme(md);
@@ -65,8 +67,8 @@ test('theme-config supports 7 themes, line styles, rainbow toggle, spacing and M
   assert.equal(extracted.preserved, '');
   assert.deepEqual(extracted.config, cfg);
 
-  // Default values collapse cleanly to empty string
-  assert.equal(theme.themeMarkdown({ preset: 'default', lineStyle: 'curve', rainbow: true, levelDis: 40, nodeDis: 10 }), '');
+  // Default values (Morandi) collapse cleanly to empty string
+  assert.equal(theme.themeMarkdown({ preset: 'morandi', lineStyle: 'curve', rainbow: true, levelDis: 40, nodeDis: 10 }), '');
 
   // Malformed theme comment is preserved verbatim
   const broken = '# Root\n\n<!-- mm:theme {broken -->';

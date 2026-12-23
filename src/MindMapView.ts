@@ -1211,6 +1211,7 @@ export class MindMapView extends TextFileView implements HoverParent {
   onPaneMenu(menu: Menu, source: string) {
     super.onPaneMenu(menu, source);
     if (source === 'more-options' || source === 'tab-header') {
+      (menu as any)?.dom?.classList?.add('mm-pane-menu');
       menu.addItem((item) => {
         item
           .setTitle(`${t("Open as markdown")}`)

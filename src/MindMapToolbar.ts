@@ -3,7 +3,7 @@ import MindMap from './mindmap/mindmap';
 import { t } from './lang/helpers';
 import ViewHistory from './mindmap/view-history';
 import { LAYOUT_DIRECTIONS, layoutDirectionLabelKey, normalizeLayoutDirection } from './mindmap/layout-config';
-import { THEME_PRESETS, BranchLineStyle } from './mindmap/theme-config';
+import { THEME_PRESETS, BranchLineStyle, DEFAULT_THEME_ID } from './mindmap/theme-config';
 
 /**
  * Tencent-Docs inspired top toolbar:
@@ -276,11 +276,11 @@ export default class MindMapToolbar {
     if (!app) return;
     const menu = new Menu(app);
     const cur = this.map.pageTheme || {};
-    const activePreset = cur.preset || 'default';
+    const activePreset = cur.preset || DEFAULT_THEME_ID;
     for (const def of THEME_PRESETS) {
       menu.addItem(item => item
         .setTitle(`${activePreset === def.id ? '✓ ' : ''}${t(def.labelKey as any)}`)
-        .onClick(() => this.map.setPageTheme({ preset: def.id === 'default' ? undefined : def.id })));
+        .onClick(() => this.map.setPageTheme({ preset: def.id === DEFAULT_THEME_ID ? undefined : def.id })));
     }
     menu.addSeparator();
     const activeLine: BranchLineStyle = cur.lineStyle || 'curve';

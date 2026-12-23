@@ -162,17 +162,6 @@ export default class RecentMindMapsMenu {
         item.className = 'mm-recent-item' + (entry.isCurrent ? ' is-current' : '');
         item.title = entry.path;
 
-        const badge = this.doc.createElement('span');
-        badge.className = 'mm-recent-badge';
-        badge.setAttribute('aria-hidden', 'true');
-        badge.innerHTML =
-          '<svg viewBox="0 0 18 18" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">' +
-          '<circle cx="4.5" cy="9" r="2" fill="currentColor" stroke="none"/>' +
-          '<path d="M6.5 9h3.5M10 9l3-3.5M10 9l3 3.5"/>' +
-          '<circle cx="14" cy="5.5" r="1.4" fill="currentColor" stroke="none"/>' +
-          '<circle cx="14" cy="12.5" r="1.4" fill="currentColor" stroke="none"/>' +
-          '</svg>';
-
         const info = this.doc.createElement('span');
         info.className = 'mm-recent-info';
         const titleEl = this.doc.createElement('span');
@@ -186,7 +175,7 @@ export default class RecentMindMapsMenu {
           info.appendChild(folderEl);
         }
 
-        item.append(badge, info);
+        item.append(info);
         if (entry.isCurrent) {
           const tag = this.doc.createElement('span');
           tag.className = 'mm-recent-current-tag';

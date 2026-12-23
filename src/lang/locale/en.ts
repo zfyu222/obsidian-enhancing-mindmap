@@ -434,4 +434,13 @@ export default {
     'Organization': 'Org chart',
     'Default & Business': 'Default & Business',
     'Creative & Minimal': 'Creative & Minimal',
+    'Soft & Default': 'Soft & Default',
+    'Business & Fresh': 'Business & Fresh',
+    'Dark & Minimal': 'Dark & Minimal',
+    'Theme sage mist': 'Sage Mist',
+    'Theme sakura blush': 'Sakura Blush',
+    'Theme ocean breeze': 'Ocean Breeze',
+    'Theme violet dusk': 'Violet Dusk',
+    'Theme rose gold': 'Rose Gold',
+    'Theme obsidian gold': 'Obsidian Gold',
 };

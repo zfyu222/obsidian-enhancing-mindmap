@@ -411,4 +411,13 @@ export default {
     'Organization': '组织结构图',
     'Default & Business': '默认与商务',
     'Creative & Minimal': '个性与极简',
+    'Soft & Default': '柔和与默认',
+    'Business & Fresh': '商务与清新',
+    'Dark & Minimal': '暗色与极简',
+    'Theme sage mist': '青葱岁月',
+    'Theme sakura blush': '初吻樱粉',
+    'Theme ocean breeze': '海上升明月',
+    'Theme violet dusk': '暮光紫霞',
+    'Theme rose gold': '玫瑰金',
+    'Theme obsidian gold': '逐浪百川',
 };

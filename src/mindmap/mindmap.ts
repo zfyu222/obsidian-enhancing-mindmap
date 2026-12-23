@@ -2,7 +2,7 @@ import { NodeStylePreset, LocalNodeStyle, styleMarker, applyNodeStyle, findPrese
 import StyleNodes, { ChangeNodeStyle } from './StyleNodes';
 import { SetLayoutDirect, SetNodesExpansion, SetLevelExpansion, SetPageTheme } from './Cmds';
 import { LayoutDirection, normalizeLayoutDirection } from './layout-config';
-import { PageThemeConfig, normalizePageTheme, THEME_PRESETS } from './theme-config';
+import { PageThemeConfig, normalizePageTheme, THEME_PRESETS, DEFAULT_THEME_ID } from './theme-config';
 import INode, { INodeData } from './INode'
 import SummaryManager from '../summary/manager'
 import RelationManager from '../relations/manager'
@@ -2920,7 +2920,7 @@ export default class MindMap {
         this.emit('statusChange');
     }
     applyThemeClasses() {
-        const preset = this.pageTheme?.preset || 'default';
+        const preset = this.pageTheme?.preset || DEFAULT_THEME_ID;
         const targets = [this.appEl, this.containerEL].filter(Boolean);
         for (const el of targets) {
             for (const def of THEME_PRESETS) el.classList.remove(`mm-theme-${def.id}`);

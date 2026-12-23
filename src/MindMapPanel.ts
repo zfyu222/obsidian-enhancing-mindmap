@@ -7,7 +7,7 @@ import { styleClipboard } from './mindmap/style-clipboard';
 import { t } from './lang/helpers';
 import KeywordHighlighter from './mindmap/keyword-highlights';
 import { LAYOUT_DIRECTIONS, LayoutDirection, layoutDirectionLabelKey, normalizeLayoutDirection } from './mindmap/layout-config';
-import { THEME_PRESETS, BranchLineStyle } from './mindmap/theme-config';
+import { THEME_PRESETS, BranchLineStyle, DEFAULT_THEME_ID } from './mindmap/theme-config';
 import { MarkdownRenderer } from 'obsidian';
 import { normalizeNodeNote } from './mindmap/node-note';
 
@@ -338,7 +338,7 @@ export default class MindMapPanel {
         const c1 = def.palette[0];
         const c2 = def.palette[1] || c1;
         const c3 = def.palette[2] || c1;
-        const isDark = def.id === 'dark-neon';
+        const isDark = !!def.isDark;
         const subText = isDark ? 'rgba(255,255,255,0.62)' : 'rgba(15,23,42,0.32)';
         const leafBar = isDark ? 'rgba(255,255,255,0.38)' : 'rgba(15,23,42,0.22)';
         return (
@@ -410,10 +410,11 @@ export default class MindMapPanel {
             }
         } else {
             const groups: Array<{ titleKey: string; ids: string[] }> = [
-                { titleKey: 'Default & Business', ids: ['default', 'business-blue', 'fresh-green', 'morandi'] },
-                { titleKey: 'Creative & Minimal', ids: ['warm-amber', 'minimal-mono', 'dark-neon'] }
+                { titleKey: 'Soft & Default', ids: ['morandi', 'sage-mist', 'sakura-blush', 'ocean-breeze', 'default'] },
+                { titleKey: 'Business & Fresh', ids: ['business-blue', 'fresh-green', 'warm-amber', 'violet-dusk'] },
+                { titleKey: 'Dark & Minimal', ids: ['minimal-mono', 'rose-gold', 'obsidian-gold', 'dark-neon'] }
             ];
-            const activeTheme = this.map.pageTheme?.preset || 'default';
+            const activeTheme = this.map.pageTheme?.preset || DEFAULT_THEME_ID;
             this.themeCards = [];
             for (const group of groups) {
                 const sec = this.doc.createElement('div');
@@ -433,7 +434,7 @@ export default class MindMapPanel {
                     card.innerHTML = `<span class="mm-flyout-thumb">${this.themeSvg(def.id)}</span><span class="mm-flyout-name">${t(def.labelKey as any)}</span>`;
                     card.addEventListener('click', () => {
                         if (this.pending || this.map.isComposing || this.map.themePreserved) return;
-                        this.map.setPageTheme?.({ preset: def.id === 'default' ? undefined : def.id });
+                        this.map.setPageTheme?.({ preset: def.id === DEFAULT_THEME_ID ? undefined : def.id });
                         this.update();
                         this.closeFlyout();
                     });
@@ -976,7 +977,7 @@ export default class MindMapPanel {
         this.collapseAllButton.disabled = !ready || composing || !this.map.canCollapseAllNodes();
         this.levelButtons.forEach(btn => { btn.disabled = !ready || composing; });
         const themeCfg = this.map.pageTheme || {};
-        const activeTheme = themeCfg.preset || 'default';
+        const activeTheme = themeCfg.preset || DEFAULT_THEME_ID;
         const activeThemeDef = THEME_PRESETS.find(d => d.id === activeTheme) || THEME_PRESETS[0];
         if (this.themeTrigger) {
             this.themeTrigger.disabled = !ready || composing || !!this.map.themePreserved;
