@@ -774,3 +774,81 @@ test('Unified menu styles nested subMenu/submenu and places submenus cleanly bes
   assert.equal(subDom.style.left, `${1200 - 212 - 6}px`);
   assert.equal(subDom.dataset.mmSide, 'left');
 });
+
+test('insertNodeSnippet places cursor in the middle blank line of inserted code blocks', async () => {
+  const { insertNodeSnippet } = loadTs('src/mindmap/text-format.ts', {
+    obsidian: { Notice: class {} },
+    '../lang/helpers': { t: k => k },
+    './style-clipboard': { styleClipboard: {} },
+    './text-presets': { copyInlineTextStyle: () => null, pasteInlineTextStyle: () => null },
+    './unified-menu': loadTs('src/mindmap/unified-menu.ts')
+  });
+
+  // Mock contentEditable editor with <br> line breaks (matching Chromium innerText layout)
+  const buildEditor = (text) => {
+    const childNodes = [];
+    const parts = text.split('\n');
+    parts.forEach((p, idx) => {
+      if (p.length) childNodes.push({ nodeType: 3, textContent: p });
+      if (idx < parts.length - 1) childNodes.push({ nodeType: 1, tagName: 'BR' });
+    });
+    const editor = { childNodes };
+    childNodes.forEach(c => { c.parentNode = editor; });
+    const range = {
+      startContainer: null, startOffset: -1, endContainer: null, endOffset: -1,
+      setStart(n, o) { this.startContainer = n; this.startOffset = o; },
+      setEnd(n, o) { this.endContainer = n; this.endOffset = o; }
+    };
+    const selection = { range: null, removeAllRanges() { this.range = null; }, addRange(r) { this.range = r; } };
+    editor.ownerDocument = {
+      createTreeWalker() {
+        let i = 0;
+        return { nextNode: () => (i < childNodes.length ? childNodes[i++] : null) };
+      },
+      createRange: () => range,
+      defaultView: { getSelection: () => selection }
+    };
+    return { editor, selection };
+  };
+
+  // 1. Empty node + plain code block ```\n\n``` -> caret right between 1st <br> and 2nd <br>
+  const node = {
+    data: { id: 'n1', text: '', isEdit: false },
+    getId: () => 'n1',
+    contentEl: null,
+    edit() {
+      const built = buildEditor(this.data.text);
+      this.contentEl = built.editor;
+      this._sel = built.selection;
+      this.data.isEdit = true;
+    }
+  };
+  const map = {
+    isComposing: false,
+    editNode: null,
+    getNodeById: () => node,
+    finishEditingForHistory() {},
+    setSelectedNodes() {},
+    execute(cmd, payload) { if (cmd === 'changeNodeText') payload.node.data.text = payload.text; }
+  };
+
+  insertNodeSnippet(map, node, '```\n\n```', { focusEdit: true, cursorOffset: 4 });
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(node.data.text, '```\n\n```');
+  // childNodes: [Text("```"), BR(idx 1), BR(idx 2), Text("```")] -> middle line is (editor, 2)
+  assert.equal(node._sel.range.startContainer, node.contentEl);
+  assert.equal(node._sel.range.startOffset, 2);
+  assert.equal(node._sel.range.endOffset, 2);
+
+  // 2. Non-empty node + ```python\n\n``` -> caret right between the two <br> inside the appended code fence
+  node.data.text = 'Title';
+  node.data.isEdit = false;
+  map.editNode = null;
+  insertNodeSnippet(map, node, '```python\n\n```', { focusEdit: true, cursorOffset: '```python\n'.length });
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(node.data.text, 'Title\n```python\n\n```');
+  // childNodes: [Text("Title"), BR(1), Text("```python"), BR(3), BR(4), Text("```")] -> middle line is (editor, 4)
+  assert.equal(node._sel.range.startContainer, node.contentEl);
+  assert.equal(node._sel.range.startOffset, 4);
+  assert.equal(node._sel.range.endOffset, 4);
+});

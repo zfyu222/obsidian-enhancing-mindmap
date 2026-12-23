@@ -156,16 +156,19 @@ export function insertNodeSnippet(
     map: any,
     node: any,
     snippet: string,
-    options: { mode?: 'append' | 'toggle-prefix'; focusEdit?: boolean } = {}
+    options: { mode?: 'append' | 'toggle-prefix'; focusEdit?: boolean; cursorOffset?: number; selectionEnd?: number } = {}
 ) {
     if (map.isComposing || map.getNodeById(node.getId()) !== node) return false;
     const source = map.grafts?.original(node) || node;
     const oldText = source.data.text || '';
     let next: string;
+    let snippetStart = 0;
     if (options.mode === 'toggle-prefix') {
         next = oldText.startsWith(snippet) ? oldText.slice(snippet.length).trimStart() : (oldText ? snippet + oldText : snippet.trimEnd());
     } else {
-        next = oldText.trim() ? `${oldText}\n${snippet}` : snippet;
+        const hasOld = !!oldText.trim();
+        snippetStart = hasOld ? oldText.length + 1 : 0;
+        next = hasOld ? `${oldText}\n${snippet}` : snippet;
     }
     if (next === oldText) return false;
     map.finishEditingForHistory();
@@ -176,6 +179,13 @@ export function insertNodeSnippet(
             if (map.getNodeById(node.getId()) === node && !map.editNode?.data.isEdit) {
                 node.edit();
                 map.editNode = node;
+                if (typeof options.cursorOffset === 'number' && node.contentEl) {
+                    const start = Math.max(0, Math.min(next.length, snippetStart + options.cursorOffset));
+                    const end = typeof options.selectionEnd === 'number'
+                        ? Math.max(start, Math.min(next.length, snippetStart + options.selectionEnd))
+                        : start;
+                    selectEditorOffsets(node.contentEl, start, end);
+                }
             }
         }, 0);
     }
@@ -339,18 +349,19 @@ export default class TextFormatMenu {
         };
         const buildInsertItems = (parent: HTMLElement) => {
             const target = this.map.grafts?.original(node) || node;
-            addAction(parent, t('Insert Markdown block'), () => insertNodeSnippet(this.map, target, '```markdown\n\n```', { focusEdit: true }));
+            addAction(parent, t('Insert Markdown block'), () => insertNodeSnippet(this.map, target, '```markdown\n\n```', { focusEdit: true, cursorOffset: '```markdown\n'.length }));
             addSubmenu(parent, 1, t('Insert code block'), codeMenu => {
                 for (const [label, lang] of CODE_LANGUAGES) {
-                    addAction(codeMenu, label, () => insertNodeSnippet(this.map, target, `\`\`\`${lang}\n\n\`\`\``, { focusEdit: true }));
+                    const openFence = `\`\`\`${lang}\n`;
+                    addAction(codeMenu, label, () => insertNodeSnippet(this.map, target, `${openFence}\n\`\`\``, { focusEdit: true, cursorOffset: openFence.length }));
                 }
             });
-            addAction(parent, t('Inline code'), () => insertNodeSnippet(this.map, target, '`code`', { focusEdit: true }));
+            addAction(parent, t('Inline code'), () => insertNodeSnippet(this.map, target, '`code`', { focusEdit: true, cursorOffset: 1, selectionEnd: 5 }));
             addAction(parent, t('Insert table'), () => insertNodeSnippet(this.map, target, '| Col 1 | Col 2 |\n| --- | --- |\n|  |  |', { focusEdit: true }));
             addAction(parent, t('Insert quote'), () => insertNodeSnippet(this.map, target, '> ', { mode: 'toggle-prefix', focusEdit: true }));
-            addAction(parent, t('Insert formula'), () => insertNodeSnippet(this.map, target, '$$\n\n$$', { focusEdit: true }));
-            addAction(parent, t('Insert link'), () => insertNodeSnippet(this.map, target, '[text](https://)', { focusEdit: true }));
-            addAction(parent, t('Insert internal link'), () => insertNodeSnippet(this.map, target, '[[]]', { focusEdit: true }));
+            addAction(parent, t('Insert formula'), () => insertNodeSnippet(this.map, target, '$$\n\n$$', { focusEdit: true, cursorOffset: 3 }));
+            addAction(parent, t('Insert link'), () => insertNodeSnippet(this.map, target, '[text](https://)', { focusEdit: true, cursorOffset: 1, selectionEnd: 5 }));
+            addAction(parent, t('Insert internal link'), () => insertNodeSnippet(this.map, target, '[[]]', { focusEdit: true, cursorOffset: 2 }));
             addSeparator(parent);
             addAction(parent, t('Insert images'), () => insertNodeImages(this.map, target), !this.map.view?.pickImages);
             addAction(parent, t('Insert icon'), () => {

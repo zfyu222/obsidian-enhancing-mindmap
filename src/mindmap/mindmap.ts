@@ -1787,6 +1787,7 @@ export default class MindMap {
         if(this.boundaries?.selected)this.boundaries.cancel();
 
         if (targetEl) {
+            if (targetEl.closest('.copy-code-button')) return;
 
             if (targetEl.closest('.mm-node-add-btn')) {
                 evt.preventDefault();
@@ -2368,7 +2369,7 @@ export default class MindMap {
         }
         const target = evt.target as HTMLElement;
         this._pendingNodeClick = undefined;
-        if (target.closest('.mm-node-menu, .mm-node-bar, .mm-node-note-btn, .mm-node-add-btn, .mm-node-icons, a, input, textarea, [contenteditable="true"]')) return;
+        if (target.closest('.mm-node-menu, .mm-node-bar, .mm-node-note-btn, .mm-node-add-btn, .mm-node-icons, .copy-code-button, a, input, textarea, [contenteditable="true"]')) return;
         if (evt.button === 2) {
             const content = target.closest('.mm-node-content');
             const selection = content?.ownerDocument?.defaultView?.getSelection();
