@@ -203,4 +203,15 @@ assert.equal(p0Map.containerEL.scrollTop, 130);
 p0Map.appMouseUp({ button: 0 });
 p0Map.appKeyup({ key: ' ', preventDefault() {} });
 assert.deepEqual(p0Ops, ['find', 'replace', 'edit', 'insertParent', 'reorder:-1', 'toggleCollapse', 'level:2', 'fit', 'shortcuts', 'selectAll', 'scale:100']);
-console.log('Release bundle P0 shortcuts and spacebar hand-pan checks passed.');
+// Mac Cmd+F works even when focus is on document.body (outside containerEL)
+const macFindMap = Object.create(MindMap.prototype);
+macFindMap.isFocused = false;
+macFindMap.view = { contentEl: { contains: () => false }, app: { workspace: { getActiveViewOfType: () => macFindMap.view } } };
+macFindMap.containerEL = { contains: () => false };
+let macFound = false;
+macFindMap.searchBar = { open(r) { macFound = !r; } };
+const macEvt = { key: 'f', metaKey: true, target: bundleDocument.body, preventDefault() { this.defaultPrevented = true; }, stopPropagation() {}, stopImmediatePropagation() {} };
+macFindMap.appKeydown(macEvt);
+assert.equal(macEvt.defaultPrevented, true);
+assert.equal(macFound, true);
+console.log('Release bundle P0/P1 shortcuts, Mac Cmd+F body-focus, and spacebar hand-pan checks passed.');

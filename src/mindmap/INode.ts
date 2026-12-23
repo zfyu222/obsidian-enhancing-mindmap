@@ -1,5 +1,6 @@
 import { applyNodeStyle } from '../nodeStyles';
 import { normalizeNodeNote, notePreviewSnippet } from './node-note';
+import { NodeIconEntry, normalizeNodeIcons, renderIconSvg } from './node-icons';
 import MindMap from './mindmap'
 import {MarkdownRenderer,normalizePath,TFile,parseLinktext,resolveSubpath} from 'obsidian'
 import {t} from '../lang/helpers'
@@ -24,6 +25,7 @@ interface INode {
     id: string;
     text: string;
     note?: string;
+    icons?: NodeIconEntry[];
     raw?: boolean;
     pid?:string;
     mdText?:string;
@@ -90,6 +92,8 @@ export default class Node {
     //isEdit:boolean=false;
     _barDom:HTMLElement=null;
     _noteDom:HTMLButtonElement=null;
+    _iconsDom:HTMLElement=null;
+    _addBtnDom:HTMLButtonElement=null;
     data:any
     constructor( data:INode,mindMap?:MindMap){
        this.data = data;
@@ -109,12 +113,19 @@ export default class Node {
         this.containEl.setAttribute('data-id',this.data.id);
         this.containEl.setAttribute('draggable','false');
 
+        this._iconsDom = document.createElement('span');
+        this._iconsDom.classList.add('mm-node-icons');
+        this._iconsDom.setAttribute('draggable', 'false');
+        this.containEl.appendChild(this._iconsDom);
+
         this.contentEl = document.createElement('div');
         this.contentEl.classList.add('mm-node-content');
         this.containEl.appendChild(this.contentEl);
         //this.containEl.textContent = this.data.text;
         this.initNodeBar();
         this.initNoteIndicator();
+        this.initQuickAddButton();
+        this.refreshIcons();
 
         if(this.data.isRoot){
             this.containEl.classList.add('mm-root');
@@ -161,6 +172,43 @@ export default class Node {
         if (clean) this.data.note = clean;
         else delete this.data.note;
         this.refreshNoteIndicator();
+    }
+
+    initQuickAddButton(){
+        this._addBtnDom = document.createElement('button');
+        this._addBtnDom.type = 'button';
+        this._addBtnDom.classList.add('mm-node-add-btn');
+        this._addBtnDom.setAttribute('draggable', 'false');
+        this._addBtnDom.setAttribute('aria-label', t('Add child'));
+        this._addBtnDom.title = `${t('Add child')} (Tab)`;
+        this._addBtnDom.textContent = '+';
+        this.containEl.appendChild(this._addBtnDom);
+    }
+
+    refreshIcons(){
+        const icons = normalizeNodeIcons(this.data.icons);
+        if (icons) this.data.icons = icons;
+        else delete this.data.icons;
+        this.containEl.classList.toggle('mm-node-has-icons', !!icons?.length);
+        if (!this._iconsDom) return;
+        this._iconsDom.innerHTML = '';
+        this._iconsDom.hidden = !icons?.length;
+        if (!icons?.length) return;
+        for (const entry of icons) {
+            const span = document.createElement('span');
+            span.classList.add('mm-node-icon');
+            span.dataset.iconId = entry.id;
+            span.innerHTML = renderIconSvg(entry);
+            this._iconsDom.appendChild(span);
+        }
+    }
+
+    setIcons(icons?: NodeIconEntry[]){
+        const clean = normalizeNodeIcons(icons);
+        if (clean) this.data.icons = clean;
+        else delete this.data.icons;
+        this.refreshIcons();
+        this.refreshBox();
     }
 
     setRaw(raw: boolean){

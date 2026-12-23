@@ -1,4 +1,5 @@
 import { readStyleMarker, styleMarker } from '../nodeStyles';
+import { readIconsMarker, NodeIconEntry } from '../mindmap/node-icons';
 import { extractMainNotes, formatNodeNoteLines, normalizeNodeNote, readNoteBlockAt } from '../mindmap/node-note';
 import { extractMainRawBlocks, formatRawNodeLines, needsRawWrapper, readRawBlockAt } from '../mindmap/raw-node';
 export interface SummaryData { id: string; memberIds: string[]; root: any }
@@ -115,6 +116,7 @@ export function prepareMainMarkdown(source: string) {
     const markers = new Map<number, string>();
     const rawFlags = new Set<number>();
     const styles = new Map<number, {name?: string; overrides?: any}>();
+    const icons = new Map<number, NodeIconEntry[]>();
     const emptyItems = new Set<number>();
     const original = source.split('\n');
     const { rawTexts, rawLines } = extractMainRawBlocks(original);
@@ -129,7 +131,9 @@ export function prepareMainMarkdown(source: string) {
         const structural = /^(?:#{1,6}(?:\s|$)|\s*(?:[-*+]|\d+\.)(?:\s|$))/.test(line);
         const styled = structural ? readStyleMarker(line) : {text: line};
         if (styled.name || styled.overrides) styles.set(index, {name: styled.name, overrides: styled.overrides});
-        const marker = readNodeMarker(styled.text);
+        const iconParsed = structural && typeof readIconsMarker === 'function' ? readIconsMarker(styled.text) : { text: styled.text };
+        if (iconParsed.icons?.length) icons.set(index, iconParsed.icons);
+        const marker = readNodeMarker(iconParsed.text);
         if (marker.id) markers.set(index, marker.id);
         if (marker.raw || rawTexts.has(index)) rawFlags.add(index);
         if (/^(?:#{1,6}|\s*[-*+])\s*$/.test(marker.text)) emptyItems.add(index);
@@ -144,7 +148,7 @@ export function prepareMainMarkdown(source: string) {
         lineMap.push(index);
         parserLines.push(emptyItems.has(index) ? line + ' \u200b' : line);
     });
-    return { styles, notes, noteLines: hiddenLines, rawTexts, rawLines, rawFlags, lineMap, text: parserLines.join('\n'), lines, markers };
+    return { styles, icons, notes, noteLines: hiddenLines, rawTexts, rawLines, rawFlags, lineMap, text: parserLines.join('\n'), lines, markers };
 }
 export function remapParsedLines(node: any, prepared: ReturnType<typeof prepareMainMarkdown>) {
     if (!node || !prepared.lineMap || prepared.lineMap.length === prepared.lines.length) return;

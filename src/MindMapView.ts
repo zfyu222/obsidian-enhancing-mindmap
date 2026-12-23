@@ -7,6 +7,8 @@ import { extractRelations, relationsMarkdown } from './relations/model';
 import { extractGrafts, GraftData } from './grafts/model';
 import { extractSummaries, prepareMainMarkdown, remapParsedLines, sourceNodeContent, summaryMarkdown } from './summary/markdown';
 import { extractPageLayout, layoutMarkdown } from './mindmap/layout-config';
+import { themeMarkdown } from './mindmap/theme-config';
+import { boundariesMarkdown } from './boundaries/model';
 import {
   HoverParent,
   FileManager,
@@ -28,6 +30,7 @@ import MindMapToolbar from './MindMapToolbar';
 import MindMapOutline from './MindMapOutline';
 import MindMapSearchBar from './mindmap/search-bar';
 import ShortcutsModal from './mindmap/shortcuts-modal';
+import MindMapIconPanel from './mindmap/icon-panel';
 import PageTabs from './PageTabs';
 import { composePage } from './pages/model';
 import { PageDocument, PageState } from './pages/document';
@@ -377,10 +380,14 @@ export class MindMapView extends TextFileView implements HoverParent {
       relationsMarkdown: map.relations?.markdown() || '',
       summariesMarkdown: map.summaries?.markdown() || '',
       layoutMarkdown: map.layoutPreserved || layoutMarkdown(map.pageLayoutDirect),
+      boundariesMarkdown: map.boundaries?.markdown() || '',
+      themeMarkdown: map.themePreserved || themeMarkdown(map.pageTheme),
       relations: { entries: map.relations?.snapshot() || [], preserved: map.relations?.preserved || '', raw: page.relations.raw },
       summaries: { entries: map.summaries?.data() || [], preserved: map.summaries?.preserved || '', raw: page.summaries.raw },
       layout: { direct: map.pageLayoutDirect, preserved: map.layoutPreserved || '', raw: page.layout.raw },
-      layoutDirect: map.pageLayoutDirect
+      layoutDirect: map.pageLayoutDirect,
+      boundaries: { entries: map.boundaries?.snapshot() || [], preserved: map.boundaries?.preserved || '', raw: page.boundaries?.raw || '' },
+      theme: { config: map.pageTheme, preserved: map.themePreserved || '', raw: page.theme?.raw || '' }
     });
   }
 
@@ -620,6 +627,8 @@ export class MindMapView extends TextFileView implements HoverParent {
     this.mindmap = new MindMap(mindData, viewport, this.plugin.settings);
     this.mindmap.pageLayoutDirect = page.layoutDirect;
     this.mindmap.layoutPreserved = page.layout.preserved;
+    this.mindmap.pageTheme = page.theme?.config ? { ...page.theme.config } : undefined;
+    this.mindmap.themePreserved = page.theme?.preserved || '';
     if (page.layout.preserved) new Notice(t('Invalid layout data preserved'));
     if (highlightState) this.mindmap.highlights?.set(highlightState.keywords, highlightState.wholeWord, highlightState.colors);
     this.toolbar = new MindMapToolbar(this.mindmap, this.contentEl, () => this.setOutlineMode(true));
@@ -628,8 +637,46 @@ export class MindMapView extends TextFileView implements HoverParent {
       const settings = (this.app as any).setting;
       settings.open(); settings.openTabById(this.plugin.manifest.id);
     }, Platform.isMobile);
+    this.mindmap.iconPanel = new MindMapIconPanel(this.mindmap, body);
     this.mindmap.searchBar = new MindMapSearchBar(this.mindmap, body);
     this.mindmap.shortcutsModal = new ShortcutsModal(body, () => this.mindmap?.focusAfterHistory());
+    const focusBar = document.createElement('div');
+    focusBar.className = 'mm-focus-bar';
+    focusBar.hidden = true;
+    body.appendChild(focusBar);
+    this.mindmap.on?.('focusBranchChange', () => {
+      const target = this.mindmap?.focusedBranch;
+      focusBar.textContent = '';
+      focusBar.hidden = !target;
+      if (!target) return;
+      const chain: INode[] = [];
+      let cur: INode | undefined = target;
+      while (cur) { chain.unshift(cur); cur = cur.parent; }
+      chain.forEach((n, idx) => {
+        if (idx > 0) {
+          const sep = document.createElement('span');
+          sep.className = 'mm-focus-sep';
+          sep.textContent = '›';
+          focusBar.appendChild(sep);
+        }
+        const crumb = document.createElement('button');
+        crumb.type = 'button';
+        crumb.className = 'mm-focus-crumb' + (idx === chain.length - 1 ? ' is-current' : '');
+        const label = String(n.data?.text || '').split('\n', 1)[0].trim() || '...';
+        crumb.textContent = label.length > 24 ? label.slice(0, 24) + '…' : label;
+        crumb.addEventListener('click', () => {
+          if (idx === 0) this.mindmap?.exitFocusBranch();
+          else if (idx < chain.length - 1) this.mindmap?.focusBranch(n);
+        });
+        focusBar.appendChild(crumb);
+      });
+      const exitBtn = document.createElement('button');
+      exitBtn.type = 'button';
+      exitBtn.className = 'mm-focus-exit';
+      exitBtn.textContent = `${t('Exit focus')} (Esc)`;
+      exitBtn.addEventListener('click', () => this.mindmap?.exitFocusBranch());
+      focusBar.appendChild(exitBtn);
+    });
     if (this.outlineMode) {
       this.createOutline();
       this.outline.setActive(true);
@@ -642,6 +689,7 @@ export class MindMapView extends TextFileView implements HoverParent {
       this.mindmap.init();
       this.mindmap.summaries.load(page.summaries.entries, page.summaries.preserved, page.summaries.raw);
       this.mindmap.relations.load(page.relations.entries, page.relations.preserved, page.relations.raw);
+      this.mindmap.boundaries?.load(page.boundaries?.entries || [], page.boundaries?.preserved || '', page.boundaries?.raw || '');
       this.mindmap.grafts.load(this.graftDocument.entries, this.graftDocument.preserved, this.graftDocument.raw);
       const pending = this.pendingGraftSource || '';
       if (pending && !this.isLocalNode(pending)) {
@@ -789,6 +837,19 @@ export class MindMapView extends TextFileView implements HoverParent {
 
   onload() {
     super.onload();
+    const scope = (this as any).scope;
+    scope?.register?.(['Mod'], 'f', () => {
+      if (this.mindmap?.root && !this.outlineMode) {
+        this.mindmap.searchBar?.open(false);
+        return false;
+      }
+    });
+    scope?.register?.(['Mod'], 'h', () => {
+      if (this.mindmap?.root && !this.outlineMode) {
+        this.mindmap.searchBar?.open(true);
+        return false;
+      }
+    });
     this.registerEvent(
       this.app.workspace.on("quick-preview", (file, data) => this.onQuickPreview(file, data), this)
     );
@@ -920,6 +981,7 @@ export class MindMapView extends TextFileView implements HoverParent {
         summaryMember: !!marker.id,
         stylePreset: prepared.styles.get(mapData.p?.lines?.[0])?.name,
         nodeStyle: prepared.styles.get(mapData.p?.lines?.[0])?.overrides,
+        ...(prepared.icons?.get(mapData.p?.lines?.[0])?.length ? { icons: prepared.icons.get(mapData.p?.lines?.[0]) } : {}),
         ...(source.note ? { note: source.note } : {}),
         ...(source.raw ? { raw: true } : {}),
         text: id ? mapData.v.replace(new RegExp(` ?\\^${id}$`, 'im'), '') : mapData.v,

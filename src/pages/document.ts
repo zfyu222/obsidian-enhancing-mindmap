@@ -1,6 +1,8 @@
 import { extractRelations, relationsMarkdown, RelationData } from '../relations/model';
 import { extractSummaries, summaryMarkdown, SummaryData } from '../summary/markdown';
 import { extractPageLayout, layoutMarkdown, LayoutDirection } from '../mindmap/layout-config';
+import { extractPageTheme, themeMarkdown, PageThemeConfig } from '../mindmap/theme-config';
+import { extractBoundaries, boundariesMarkdown, BoundaryData } from '../boundaries/model';
 import { cleanPageName, composePage, composeSinglePage, newPageId, PageMeta, serializePages, splitPages } from './model';
 
 export interface PageState {
@@ -12,9 +14,13 @@ export interface PageState {
   summaries: { entries: SummaryData[]; preserved: string; raw: string };
   layout: { direct?: LayoutDirection; preserved: string; raw: string };
   layoutDirect?: LayoutDirection;
+  boundaries?: { entries: BoundaryData[]; preserved: string; raw: string };
+  theme?: { config?: PageThemeConfig; preserved: string; raw: string };
   relationsMarkdown: string;
   summariesMarkdown: string;
   layoutMarkdown: string;
+  boundariesMarkdown?: string;
+  themeMarkdown?: string;
   data?: any;
 }
 
@@ -23,10 +29,14 @@ export interface PageSnapshot {
   relationsMarkdown: string;
   summariesMarkdown: string;
   layoutMarkdown?: string;
+  boundariesMarkdown?: string;
+  themeMarkdown?: string;
   relations: PageState['relations'];
   summaries: PageState['summaries'];
   layout?: PageState['layout'];
   layoutDirect?: LayoutDirection;
+  boundaries?: PageState['boundaries'];
+  theme?: PageState['theme'];
 }
 
 /**
@@ -45,7 +55,9 @@ export class PageDocument {
     this.marked = split.marked;
     this.error = split.error;
     this.pages = split.pages.map((chunk, index) => {
-      const layout = extractPageLayout(chunk.body);
+      const theme = typeof extractPageTheme === 'function' ? extractPageTheme(chunk.body) : { main: chunk.body, config: undefined, preserved: '', raw: '' };
+      const boundaries = typeof extractBoundaries === 'function' ? extractBoundaries(theme.main) : { main: theme.main, entries: [], preserved: '', raw: '' };
+      const layout = extractPageLayout(boundaries.main);
       const relations = extractRelations(layout.main);
       const summaries = extractSummaries(relations.main);
       return {
@@ -57,9 +69,13 @@ export class PageDocument {
         summaries: { entries: summaries.entries, preserved: summaries.preserved, raw: summaries.raw },
         layout: { direct: layout.direct, preserved: layout.preserved, raw: layout.raw },
         layoutDirect: layout.direct,
+        boundaries: { entries: boundaries.entries, preserved: boundaries.preserved, raw: boundaries.raw },
+        theme: { config: theme.config, preserved: theme.preserved, raw: theme.raw },
         relationsMarkdown: relations.preserved || relationsMarkdown(relations.entries),
         summariesMarkdown: summaries.preserved || summaryMarkdown(summaries.entries),
-        layoutMarkdown: layout.preserved || layoutMarkdown(layout.direct)
+        layoutMarkdown: layout.preserved || layoutMarkdown(layout.direct),
+        boundariesMarkdown: boundaries.preserved || (typeof boundariesMarkdown === 'function' ? boundariesMarkdown(boundaries.entries) : ''),
+        themeMarkdown: theme.preserved || (typeof themeMarkdown === 'function' ? themeMarkdown(theme.config) : '')
       };
     });
     this.activePageId = this.pages.some(page => page.meta.id === keepActiveId) ? keepActiveId : this.pages[0].meta.id;
@@ -88,9 +104,13 @@ export class PageDocument {
     page.layoutDirect = snapshot.layoutDirect;
     page.layout = snapshot.layout || { direct: snapshot.layoutDirect, preserved: '', raw: '' };
     page.layoutMarkdown = snapshot.layoutMarkdown ?? (page.layout.preserved || layoutMarkdown(page.layoutDirect));
+    if (snapshot.boundaries) page.boundaries = snapshot.boundaries;
+    if (snapshot.boundariesMarkdown !== undefined) page.boundariesMarkdown = snapshot.boundariesMarkdown;
+    if (snapshot.theme) page.theme = snapshot.theme;
+    if (snapshot.themeMarkdown !== undefined) page.themeMarkdown = snapshot.themeMarkdown;
     page.relations = snapshot.relations;
     page.summaries = snapshot.summaries;
-    page.content = composePage(page.tree, page.relationsMarkdown, page.summariesMarkdown, page.layoutMarkdown);
+    page.content = composePage(page.tree, page.relationsMarkdown, page.summariesMarkdown, page.layoutMarkdown, page.boundariesMarkdown || '', page.themeMarkdown || '');
     page.data = undefined;
   }
 
@@ -132,7 +152,7 @@ export class PageDocument {
   compose(grafts: string): string {
     if (this.pages.length === 1 && !this.marked) {
       const page = this.pages[0];
-      return composeSinglePage(page.tree, page.relationsMarkdown, grafts, page.summariesMarkdown, page.layoutMarkdown);
+      return composeSinglePage(page.tree, page.relationsMarkdown, grafts, page.summariesMarkdown, page.layoutMarkdown, page.boundariesMarkdown || '', page.themeMarkdown || '');
     }
     return [serializePages(this.pages.map(page => ({ meta: page.meta, content: page.content })), true), grafts.trim()].filter(Boolean).join('\n\n');
   }

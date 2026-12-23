@@ -1,10 +1,12 @@
 import { NodeStylePreset, LocalNodeStyle, styleMarker, applyNodeStyle, findPreset, normalizeNodeStyle } from '../nodeStyles';
 import StyleNodes, { ChangeNodeStyle } from './StyleNodes';
-import { SetLayoutDirect, SetNodesExpansion, SetLevelExpansion } from './Cmds';
+import { SetLayoutDirect, SetNodesExpansion, SetLevelExpansion, SetPageTheme } from './Cmds';
 import { LayoutDirection, normalizeLayoutDirection } from './layout-config';
+import { PageThemeConfig, normalizePageTheme, THEME_PRESETS } from './theme-config';
 import INode, { INodeData } from './INode'
 import SummaryManager from '../summary/manager'
 import RelationManager from '../relations/manager'
+import BoundaryManager from '../boundaries/manager'
 import GraftManager from '../grafts/manager'
 import KeywordHighlighter from './keyword-highlights'
 import ViewHistory from './view-history'
@@ -12,6 +14,7 @@ import TextFormatMenu from './text-format'
 import NodeNotePopover, { NotePopoverMode } from './NodeNotePopover'
 import MindMapSearchBar from './search-bar'
 import ShortcutsModal from './shortcuts-modal'
+import MindMapIconPanel from './icon-panel'
 import { normalizeNodeNote } from './node-note'
 import { styleClipboard } from './style-clipboard';
 import Layout from './Layout'
@@ -112,6 +115,7 @@ export default class MindMap {
     isFocused = true;
     summaries?: SummaryManager;
     relations?: RelationManager;
+    boundaries?: BoundaryManager;
     grafts?: GraftManager;
     highlights?: KeywordHighlighter;
     viewHistory?: ViewHistory;
@@ -120,6 +124,11 @@ export default class MindMap {
     notePopover?: NodeNotePopover;
     searchBar?: MindMapSearchBar;
     shortcutsModal?: ShortcutsModal;
+    iconPanel?: MindMapIconPanel;
+    pageTheme?: PageThemeConfig;
+    themePreserved = '';
+    focusedBranch: INode | null = null;
+    formatBrushActive = false;
     pageLayoutDirect?: LayoutDirection;
     layoutPreserved = '';
 
@@ -179,6 +188,7 @@ export default class MindMap {
         this.edgeGroup = this.draw.group();
         this.summaries = new SummaryManager(this);
         this.relations = new RelationManager(this);
+        this.boundaries = new BoundaryManager(this);
         this.grafts = new GraftManager(this);
         this.highlights = new KeywordHighlighter(this);
 
@@ -383,7 +393,8 @@ export default class MindMap {
         this.appEl.addEventListener('dragend', this.appDragend);
         this.appEl.addEventListener('drop', this.appDrop);
         document.addEventListener('keyup', this.appKeyup);
-        document.addEventListener('keydown', this.appKeydown, true);
+        const keyHost = typeof window !== 'undefined' ? window : document;
+        keyHost.addEventListener('keydown', this.appKeydown, true);
         document.addEventListener('compositionstart',this.compositionStart)
         document.addEventListener('compositionend',this.compositionEnd)
         this.containerEL.addEventListener('wheel', this.appWheel, { passive: false });
@@ -418,7 +429,8 @@ export default class MindMap {
         this.appEl.removeEventListener('mouseover', this.appMouseOverFn);
         this.appEl.removeEventListener('drop', this.appDrop);
         document.removeEventListener('keyup', this.appKeyup);
-        document.removeEventListener('keydown', this.appKeydown, true);
+        const keyHost = typeof window !== 'undefined' ? window : document;
+        keyHost.removeEventListener('keydown', this.appKeydown, true);
         document.removeEventListener('compositionstart',this.compositionStart)
         document.removeEventListener('compositionend',this.compositionEnd)
 
@@ -490,13 +502,30 @@ export default class MindMap {
         const key = e.key.toLowerCase();
         const mod = e.ctrlKey || e.metaKey;
         const historyKey = mod && !e.altKey && (key === 'z' || (key === 'y' && !e.shiftKey));
-        const pageTarget = !target || target === document.body || target === document.documentElement;
-        if (target ? !this.containerEL.contains(target) && !(historyKey && pageTarget) : !this.isFocused && !historyKey) return;
+        const findKey = mod && !e.altKey && !e.shiftKey && (key === 'f' || key === 'h');
+        const globalMapKey = findKey ||
+            (mod && !e.altKey && e.shiftKey && key === 'f') ||
+            (mod && !e.altKey && !e.shiftKey && (key === '0' || key === '=' || key === '+' || key === '-' || key === '/' || e.code === 'Slash')) ||
+            (!mod && !e.altKey && (key === '?' || (e.shiftKey && (key === '!' || e.code === 'Digit1'))));
+        const inView = !!(target && (this.containerEL?.contains?.(target) || this.view?.contentEl?.contains?.(target)));
+        const inSearchBar = !!(target && typeof target.closest === 'function' && target.closest('.mm-search-bar'));
+        const pageTarget = !target || target === document.body || target === document.documentElement ||
+            (typeof target.closest === 'function' && !!target.closest('.workspace-leaf'));
+        if (target ? !inView && !((historyKey || globalMapKey) && pageTarget) : !this.isFocused && !historyKey && !globalMapKey) return;
         if (e.defaultPrevented || this.isComposing || e.isComposing || e.keyCode === 229 || e.key === 'Process') return;
         const node = this.selectNode;
         const editing = !!(node?.data.isEdit || this.editNode?.data.isEdit);
         const textTarget = target && (target.isContentEditable ||
             (typeof target.closest === 'function' && target.closest('input, textarea, [contenteditable="true"]')));
+        // Allow Cmd/Ctrl+F/H even when focused inside the search bar or editing a node?
+        // In search bar, re-focus & select search input; in external Obsidian inputs, do not hijack.
+        if (findKey && (!textTarget || inSearchBar)) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            this.searchBar?.open(key === 'h');
+            return;
+        }
         // Node editors share map history; unrelated text fields keep their own shortcuts.
         if (textTarget && !this.isNodeEditorTarget(target)) return;
         const consume = () => {
@@ -505,6 +534,10 @@ export default class MindMap {
             e.stopImmediatePropagation();
         };
         if (key === 'escape' && this.grafts?.pending) { consume(); this.grafts.cancel(); return; }
+        if (key === 'escape' && this.formatBrushActive) { consume(); this.formatBrushActive = false; this.containerEL?.classList?.remove('mm-format-brush'); this.emit('toolbarChange'); return; }
+        if (key === 'escape' && this.boundaries?.selected) { consume(); this.boundaries.cancel(); return; }
+        if (!editing && (key === 'delete' || key === 'backspace') && this.boundaries?.selected) { consume(); this.boundaries.remove(); return; }
+        if (key === 'escape' && !editing && this.focusedBranch) { consume(); this.exitFocusBranch(); return; }
         const relationHit=target?.closest?.('.mm-relation-hit');
         if(relationHit && (key==='enter'||key===' '))return; // The path's own keyboard handler selects the line.
         if(relationHit && (key==='delete'||key==='backspace')){
@@ -581,6 +614,12 @@ export default class MindMap {
             if (!mod && e.altKey && !e.shiftKey && (key === 'arrowup' || key === 'arrowdown')) {
                 consume();
                 this.reorderSelectedNode(key === 'arrowup' ? -1 : 1);
+                return;
+            }
+            if (!mod && e.altKey && !e.shiftKey && key === 'f') {
+                consume();
+                if (this.focusedBranch && this.focusedBranch === node) this.exitFocusBranch();
+                else if (node && !node.data.isRoot) this.focusBranch(node);
                 return;
             }
             if (!mod && e.altKey && !e.shiftKey && /^[1-9]$/.test(key)) {
@@ -1725,8 +1764,34 @@ export default class MindMap {
             this.relations.cancel();
         }
         if(this.relations?.selected)this.relations.cancel();
+        if(this.boundaries?.selected)this.boundaries.cancel();
 
         if (targetEl) {
+
+            if (targetEl.closest('.mm-node-add-btn')) {
+                evt.preventDefault();
+                evt.stopPropagation();
+                const ownerEl = targetEl.closest('.mm-node');
+                const owner = ownerEl && this.getNodeById(ownerEl.getAttribute('data-id'));
+                if (owner) {
+                    this.finishEditingForHistory();
+                    if (!owner.isExpand) owner.expand();
+                    this.execute('addChildNode', { parent: owner });
+                }
+                return;
+            }
+
+            if (targetEl.closest('.mm-node-icons')) {
+                evt.preventDefault();
+                evt.stopPropagation();
+                const ownerEl = targetEl.closest('.mm-node');
+                const owner = ownerEl && this.getNodeById(ownerEl.getAttribute('data-id'));
+                if (owner) {
+                    this.setSelectedNodes([owner], owner);
+                    this.iconPanel?.open('icon');
+                }
+                return;
+            }
 
             if (targetEl.tagName == 'A' && targetEl.hasClass("internal-link")) {
                 evt.preventDefault();
@@ -1793,6 +1858,15 @@ export default class MindMap {
             if (targetEl.closest('.mm-node')) {
                 var id = targetEl.closest('.mm-node').getAttribute('data-id');
                 var node = this.getNodeById(id);
+                if (this.formatBrushActive && node) {
+                    this.formatBrushActive = false;
+                    this.containerEL?.classList?.remove('mm-format-brush');
+                    this.setSelectedNodes([node], node, false);
+                    this.pasteNodeStyle([node]);
+                    this.emit('toolbarChange');
+                    this._menuDom.style.display = 'none';
+                    return;
+                }
                 if (evt.ctrlKey || evt.metaKey || evt.shiftKey) {
                     const selected = this.getSelectedNodes();
                     this.setSelectedNodes(selected.includes(node) ? selected.filter(n => n !== node) : [...selected, node], node);
@@ -1802,8 +1876,12 @@ export default class MindMap {
                 this._menuDom.style.display = 'none';
             } else {
                 this.clearSelectNode();
+                this.formatBrushActive = false;
+                this.containerEL?.classList?.remove('mm-format-brush');
                 this.appEl.focus({ preventScroll: true });
                 this._menuDom.style.display='none';
+                this.emit('canvasBlankClick');
+                this.emit('toolbarChange');
             }
         }
     }
@@ -2312,7 +2390,11 @@ export default class MindMap {
         this.searchBar = undefined;
         this.shortcutsModal?.destroy();
         this.shortcutsModal = undefined;
+        this.iconPanel?.destroy();
+        this.iconPanel = undefined;
         this.clearSpacePan();
+        this.focusedBranch = null;
+        this.boundaries?.clear();
         this.relations?.clear();
         this.summaries?.clear();
         this.clearNode();
@@ -2638,8 +2720,9 @@ export default class MindMap {
     fitToViewport() {
         if (!this.root || !this.containerEL) return;
         const boxes: Array<{ x: number; y: number; width: number; height: number }> = [];
+        const focusIds = this.focusedBranch ? this.focusedSubtreeIds() : null;
         this.traverseAll((n: INode) => {
-            if (n.isShow()) boxes.push(n.getBox());
+            if (n.isShow() && (!focusIds || focusIds.has(n.getId()))) boxes.push(n.getBox());
         });
         if (!boxes.length) { this.center(); return; }
         const minX = Math.min(...boxes.map(b => b.x));
@@ -2660,6 +2743,86 @@ export default class MindMap {
         this.containerEL.scrollLeft = Math.max(0, cx - vpW / 2);
         this.containerEL.scrollTop = Math.max(0, cy - vpH / 2);
         this.scale(nextScale);
+    }
+    applyThemeClasses() {
+        const preset = this.pageTheme?.preset || 'default';
+        const targets = [this.appEl, this.containerEL].filter(Boolean);
+        for (const el of targets) {
+            for (const def of THEME_PRESETS) el.classList.remove(`mm-theme-${def.id}`);
+            el.classList.add(`mm-theme-${preset}`);
+        }
+    }
+    setPageTheme(patch: Partial<PageThemeConfig> | undefined) {
+        if (this.isComposing || this.themePreserved || !this.root) return;
+        this.finishEditingForHistory();
+        const before = this.pageTheme ? { ...this.pageTheme } : undefined;
+        const merged = patch ? normalizePageTheme({ ...(before || {}), ...patch }) : undefined;
+        this.exec.history.execute(new SetPageTheme(this, before, merged));
+        this.emit('toolbarChange');
+    }
+    toggleFormatBrush() {
+        if (this.isComposing || !this.root) return;
+        if (this.formatBrushActive) {
+            this.formatBrushActive = false;
+            this.containerEL?.classList?.remove('mm-format-brush');
+            this.emit('toolbarChange');
+            return;
+        }
+        const nodes = this.getSelectedNodes();
+        if (nodes.length === 1 && this.copyNodeStyle(nodes[0])) {
+            this.formatBrushActive = true;
+            this.containerEL?.classList?.add('mm-format-brush');
+            new Notice(t('Format brush active; click target node or press Esc'));
+            this.emit('toolbarChange');
+        } else if (styleClipboard.node && nodes.length) {
+            this.pasteNodeStyle(nodes);
+        }
+    }
+    private focusedSubtreeIds(): Set<string> {
+        const ids = new Set<string>();
+        if (!this.focusedBranch) return ids;
+        const visit = (n: INode) => {
+            if (!n) return;
+            ids.add(n.getId());
+            (n.children || []).forEach(visit);
+        };
+        visit(this.focusedBranch);
+        return ids;
+    }
+    applyFocusVisibility() {
+        if (this.focusedBranch && this.getNodeById(this.focusedBranch.getId()) !== this.focusedBranch) {
+            this.focusedBranch = null;
+        }
+        const active = !!this.focusedBranch;
+        const ids = active ? this.focusedSubtreeIds() : null;
+        this.traverseAll?.((n: INode) => {
+            n.containEl?.classList?.toggle('mm-focus-dimmed', !!ids && !ids.has(n.getId()));
+        });
+        this.containerEL?.classList?.toggle('mm-focus-mode', active);
+        this.emit('focusBranchChange', this.focusedBranch);
+    }
+    focusBranch(node?: INode | null) {
+        if (!node || node.data.isRoot || !this.root) { this.exitFocusBranch(); return; }
+        this.finishEditingForHistory();
+        this.focusedBranch = node;
+        let cur = node.parent;
+        while (cur) { if (!cur.isExpand) cur.expand(); cur = cur.parent; }
+        this.refresh();
+        this.setSelectedNodes([node], node, false);
+        this.fitToViewport();
+    }
+    exitFocusBranch() {
+        if (!this.focusedBranch) return;
+        const prev = this.focusedBranch;
+        this.focusedBranch = null;
+        this.applyFocusVisibility();
+        if (prev && this.getNodeById(prev.getId()) === prev) this.centerOnNode(prev);
+    }
+    countRealNodes(): number {
+        let count = 0;
+        if (!this.root) return 0;
+        this.traverseDF((n: INode) => { if (!n.virtualSource) count++; }, this.root, true);
+        return count;
     }
     refreshNodeStyles() {
         if (!this.root) return;
@@ -2792,10 +2955,15 @@ export default class MindMap {
         this.renderRefreshTimer = undefined;
         const layout = () => { this.layout(); this.summaries?.layout(); };
         if (this.grafts) this.grafts.withTrees(layout); else layout();
+        this.applyThemeClasses();
         this.traverseAll?.((node: INode) => node.updateCollapseBadge?.());
+        this.boundaries?.reconcile();
+        this.boundaries?.render();
         this.grafts?.renderSourceLinks();
         this.relations?.render();
         this.highlights?.refresh();
+        this.applyFocusVisibility();
+        this.emit('statusChange');
         if (this.notePopover?.isOpen() && this.notePopover.node && !this.getNodeById(this.notePopover.node.getId())) {
             this.notePopover.close(false);
         }
@@ -2804,9 +2972,10 @@ export default class MindMap {
     }
 
     emit(name: string, data?: any) {
-        var evt = new CustomEvent(name, {
-            detail: data || {}
-        });
+        if (!this.appEl?.dispatchEvent) return;
+        const evt = typeof CustomEvent === 'function'
+            ? new CustomEvent(name, { detail: data || {} })
+            : { type: name, detail: data || {} } as any;
         this.appEl.dispatchEvent(evt);
     }
 

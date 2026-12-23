@@ -99,12 +99,12 @@ export function serializePages(pages: PageBlock[], marked: boolean): string {
   return pages.map(page => `${pageMarker(page.meta)}\n\n${page.content.trim()}`).join('\n\n');
 }
 
-/** Join a page tree with its own relations, summaries and layout; empty sections are skipped. */
-export function composePage(tree: string, relations: string, summaries: string, layout = ''): string {
-  return [tree.trim(), relations.trim(), summaries.trim(), layout.trim()].filter(Boolean).join('\n\n');
+/** Join a page tree with its own relations, summaries, layout, boundaries and theme; empty sections are skipped. */
+export function composePage(tree: string, relations: string, summaries: string, layout = '', boundaries = '', theme = ''): string {
+  return [tree.trim(), relations.trim(), summaries.trim(), layout.trim(), boundaries.trim(), theme.trim()].filter(Boolean).join('\n\n');
 }
 
 /** Single-page files keep the original section order, with grafts before summaries. */
-export function composeSinglePage(tree: string, relations: string, grafts: string, summaries: string, layout = ''): string {
-  return [tree.trim(), relations.trim(), grafts.trim(), summaries.trim(), layout.trim()].filter(Boolean).join('\n\n');
+export function composeSinglePage(tree: string, relations: string, grafts: string, summaries: string, layout = '', boundaries = '', theme = ''): string {
+  return [tree.trim(), relations.trim(), grafts.trim(), summaries.trim(), layout.trim(), boundaries.trim(), theme.trim()].filter(Boolean).join('\n\n');
 }

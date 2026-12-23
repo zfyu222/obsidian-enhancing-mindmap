@@ -3,6 +3,7 @@ import MindMap from './mindmap';
 import randomColor  from 'randomcolor';
 import { branchDashArray } from '../nodeStyles';
 import { normalizeLayoutDirection } from './layout-config';
+import { getThemePreset } from './theme-config';
 
 export default class Layout {
     layoutName='mindmap';
@@ -123,6 +124,11 @@ export default class Layout {
 
     layout(node?:Node,direct?:string){
         const prevDirect = this.direct;
+        const theme = this.mind?.pageTheme;
+        this.levelDis = theme?.levelDis ?? 40;
+        this.nodeDis = theme?.nodeDis ?? 8;
+        this.firstLevelDis = Math.max(52, this.levelDis * 2);
+        this.firstNodeDis = Math.max(12, this.nodeDis * 2);
         if(node) this.root = node;
         if(direct) this.direct = normalizeLayoutDirection(direct);
         if (prevDirect && prevDirect !== this.direct) {
@@ -569,18 +575,22 @@ export default class Layout {
 					var y22 = parseInt(childBox.height + childPos.y+'')
 				}
 
+				const lineStyle = me.mind?.pageTheme?.lineStyle || 'curve';
 				if (level == rootLevel) {
-
-					var cpx1 = parseInt(from.x+'') + (to.x - from.x) / 9;
-					var cpy1 = parseInt(from.y+'') + (to.y - from.y) / 9 * 8;
-					var cpx2 = parseInt(from.x + (to.x - from.x) / 9 * 8+'');
-					var cpy2 = parseInt(to.y+'');
-
-					var pathStr = `M${x1} ${y1}  C ${cpx1} ${cpy1}, ${cpx2} ${cpy2}, ${x2} ${y2}`;
-					line1.plot(pathStr);
-
+					if (lineStyle === 'straight') {
+						line1.plot(`M${x1} ${y1} L ${x2} ${y2}`);
+					} else if (lineStyle === 'polyline') {
+						const midX = Math.round((x1 + x2) / 2);
+						line1.plot(`M${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`);
+					} else {
+						var cpx1 = parseInt(from.x+'') + (to.x - from.x) / 9;
+						var cpy1 = parseInt(from.y+'') + (to.y - from.y) / 9 * 8;
+						var cpx2 = parseInt(from.x + (to.x - from.x) / 9 * 8+'');
+						var cpy2 = parseInt(to.y+'');
+						var pathStr = `M${x1} ${y1}  C ${cpx1} ${cpy1}, ${cpx2} ${cpy2}, ${x2} ${y2}`;
+						line1.plot(pathStr);
+					}
 				} else {
-
 					const underline = me.svgDom.line(x11, y11, x22, y22).stroke({
 						color: _stroke,
 						width: lineWidth,
@@ -589,29 +599,25 @@ export default class Layout {
 					}).fill('none');
 					underline.attr?.({ 'data-branch-node': child.getId(), 'data-branch-parent': child.getId() });
 
-					//var c = parseInt((to.y - from.y) / 6+'');
-					 var cpx11 = {
-						x: from.x + dis / 2,
-						y: from.y
+					if (lineStyle === 'straight') {
+						line1.plot(`M${x1} ${y1} L ${x2} ${y2}`);
+					} else if (lineStyle === 'polyline') {
+						const midX = Math.round(direct === 'left' ? from.x - dis / 2 : from.x + dis / 2);
+						line1.plot(`M${x1} ${y1} L ${midX} ${y1} L ${midX} ${y2} L ${x2} ${y2}`);
+					} else {
+						var cpx11 = { x: from.x + dis / 2, y: from.y };
+						var cpx12 = { x: from.x + dis / 2, y: to.y };
+						if (direct == 'left') {
+							cpx11.x = from.x - dis / 2;
+							cpx12.x = from.x - dis / 2;
+						}
+						cpx11.x = parseInt(cpx11.x+'');
+						cpx11.y = parseInt(cpx11.y+'');
+						cpx12.x = parseInt(cpx12.x+'');
+						cpx12.y = parseInt(cpx12.y+'');
+						var path = `M${x1} ${y1}  C ${cpx11.x} ${cpx11.y}, ${cpx12.x} ${cpx12.y}, ${x2} ${y2}`;
+						line1.plot(path);
 					}
-					 var cpx12 = {
-						x: from.x + dis / 2,
-						y: to.y
-					}
-					if (direct == 'left') {
-						cpx11.x = from.x - dis / 2;
-						cpx12.x = from.x - dis / 2;
-					}
-
-					cpx11.x = parseInt(cpx11.x+'');
-					cpx11.y = parseInt(cpx11.y+'');
-					cpx12.x = parseInt(cpx12.x+'');
-					cpx12.y = parseInt(cpx12.y+'');
-
-					var path = `M${x1} ${y1}  C ${cpx11.x} ${cpx11.y}, ${cpx12.x} ${cpx12.y}, ${x2} ${y2}`;
-
-					line1.plot(path);
-
 				}
 
 				createLine(child);
@@ -619,9 +625,18 @@ export default class Layout {
 		}
 
 
-        //Set Node link Color
+        //Set Node link Color using theme palette (or mono when rainbow is disabled)
+        const themeCfg = this.mind?.pageTheme;
+        const themeDef = typeof getThemePreset === 'function' ? getThemePreset(themeCfg?.preset) : undefined;
+        const useThemePalette = (!!themeCfg?.preset || themeCfg?.rainbow === false) && !!themeDef;
         this.root.children.forEach((c:Node,i:number)=>{
-            c.stroke=this.colors[i]||randomColor();
+            if (themeCfg?.rainbow === false && themeDef) {
+                c.stroke = themeDef.monoColor;
+            } else if (useThemePalette && themeDef) {
+                c.stroke = themeDef.palette[i % themeDef.palette.length];
+            } else {
+                c.stroke = this.colors[i] || themeDef?.palette[i % themeDef.palette.length] || randomColor();
+            }
         });
 
 		createLine(root);

@@ -3,6 +3,8 @@ import MindMap  from './mindmap';
 import { selectionRoots, containsNode } from './selection';
 import { LayoutDirection } from './layout-config';
 import { normalizeNodeNote } from './node-note';
+import { NodeIconEntry } from './node-icons';
+import { PageThemeConfig } from './theme-config';
 
 export abstract class Command {
     name:string;
@@ -761,5 +763,60 @@ export class BatchChangeNodeText extends Command {
     }
     undo() {
         this.apply(false);
+    }
+}
+
+export class SetNodeIcons extends Command {
+    mind: MindMap;
+    changes: Array<{ node: INode; oldIcons?: NodeIconEntry[]; newIcons?: NodeIconEntry[] }>;
+    constructor(changes: Array<{ node: INode; oldIcons?: NodeIconEntry[]; newIcons?: NodeIconEntry[] }>, mind: MindMap) {
+        super('setNodeIcons');
+        this.changes = changes.map(c => ({
+            node: c.node,
+            oldIcons: c.oldIcons ? c.oldIcons.map(i => ({ ...i })) : undefined,
+            newIcons: c.newIcons ? c.newIcons.map(i => ({ ...i })) : undefined
+        }));
+        this.mind = mind;
+    }
+    private apply(useNew: boolean) {
+        for (const item of this.changes) {
+            item.node.setIcons?.(useNew ? item.newIcons : item.oldIcons);
+        }
+        this.mind.grafts?.reconcile?.();
+        this.refresh(this.mind);
+    }
+    execute(): boolean {
+        if (!this.changes.length) return false;
+        this.apply(true);
+        return true;
+    }
+    undo() {
+        this.apply(false);
+    }
+}
+
+export class SetPageTheme extends Command {
+    mind: MindMap;
+    before?: PageThemeConfig;
+    after?: PageThemeConfig;
+    constructor(mind: MindMap, before?: PageThemeConfig, after?: PageThemeConfig) {
+        super('setPageTheme');
+        this.mind = mind;
+        this.before = before ? { ...before } : undefined;
+        this.after = after ? { ...after } : undefined;
+    }
+    execute(): boolean {
+        if (JSON.stringify(this.before || {}) === JSON.stringify(this.after || {})) return false;
+        this.mind.pageTheme = this.after ? { ...this.after } : undefined;
+        this.mind.applyThemeClasses?.();
+        this.mind.traverseAll?.((n: INode) => { n.boundingRect = null; });
+        this.refresh(this.mind);
+        return true;
+    }
+    undo() {
+        this.mind.pageTheme = this.before ? { ...this.before } : undefined;
+        this.mind.applyThemeClasses?.();
+        this.mind.traverseAll?.((n: INode) => { n.boundingRect = null; });
+        this.refresh(this.mind);
     }
 }

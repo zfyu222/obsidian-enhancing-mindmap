@@ -200,6 +200,7 @@ test('MindMapPanel starts collapsed on desktop, pops open on node edit, auto-col
     './lang/helpers': { t: k => k },
     './mindmap/keyword-highlights': { default: class {} },
     './mindmap/layout-config': loadTs('src/mindmap/layout-config.ts'),
+    './mindmap/theme-config': loadTs('src/mindmap/theme-config.ts'),
     obsidian: { MarkdownRenderer: { renderMarkdown: () => {} } },
     './mindmap/node-note': loadTs('src/mindmap/node-note.ts')
   }, { document: doc }).default;
@@ -492,7 +493,8 @@ test('INode collapse badge displays hidden descendant count and caps at 99+', ()
     './mindmap': { default: class {} },
     '../lang/helpers': { t: k => k },
     '../nodeStyles': loadTs('src/nodeStyles.ts'),
-    './node-note': loadTs('src/mindmap/node-note.ts')
+    './node-note': loadTs('src/mindmap/node-note.ts'),
+    './node-icons': loadTs('src/mindmap/node-icons.ts')
   }, { document: doc }).default;
   const makeFake = (children = []) => Object.assign(Object.create(INode.prototype), {
     children,

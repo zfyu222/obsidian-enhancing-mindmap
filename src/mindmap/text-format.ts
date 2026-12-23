@@ -314,23 +314,9 @@ export default class TextFormatMenu {
             addAction(parent, t('Insert internal link'), () => insertNodeSnippet(this.map, target, '[[]]', { focusEdit: true }));
             addSeparator(parent);
             addAction(parent, t('Insert images'), () => insertNodeImages(this.map, target), !this.map.view?.pickImages);
-            addSubmenu(parent, 1, t('Insert icon'), iconMenu => {
-                const grid = doc.createElement('div');
-                grid.className = 'mm-icon-grid';
-                for (const icon of NODE_ICONS) {
-                    const btn = doc.createElement('button');
-                    btn.type = 'button';
-                    btn.className = 'mm-icon-grid-item';
-                    btn.textContent = icon;
-                    btn.title = icon;
-                    btn.addEventListener('mousedown', e => e.preventDefault());
-                    btn.addEventListener('click', () => {
-                        this.close();
-                        insertNodeSnippet(this.map, target, `${icon} `, { mode: 'toggle-prefix' });
-                    });
-                    grid.appendChild(btn);
-                }
-                iconMenu.appendChild(grid);
+            addAction(parent, t('Insert icon'), () => {
+                this.map.setSelectedNodes([target], target);
+                this.map.iconPanel?.open('icon');
             });
         };
         if (!saved) {
@@ -355,7 +341,13 @@ export default class TextFormatMenu {
                 });
                 if (node.parent && !node.data.isRoot && !node.data.summaryRoot && !node.virtualSource) {
                     action(t('Insert parent node'), () => this.map.insertParentNode?.());
+                    action(t('Focus branch'), () => this.map.focusBranch?.(node));
                 }
+                action(t('Add boundary'), () => this.map.boundaries?.create(), !this.map.boundaries?.canCreate());
+                action(t('Insert icon'), () => {
+                    this.map.setSelectedNodes([node], node);
+                    this.map.iconPanel?.open('icon');
+                });
                 separator();
                 const hasNote = !!node.data.note;
                 action(t(hasNote ? 'Edit note' : 'Add note'), () => this.map.openNodeNote?.(node, hasNote ? 'preview' : 'edit'));

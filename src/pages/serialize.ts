@@ -1,4 +1,5 @@
 import { styleMarker } from '../nodeStyles';
+import { iconsMarker } from '../mindmap/node-icons';
 import { formatNodeNoteLines } from '../mindmap/node-note';
 import { formatRawNodeLines, needsRawWrapper } from '../mindmap/raw-node';
 
@@ -17,9 +18,10 @@ export function treeMarkdown(root: any, headLevel: number, keepRawMarkdown = fal
     const parts = text.split('\n');
     const id = typeof node?.getId === 'function' ? node.getId() : data.id;
     const isRaw = !!data.raw || (!!keepRawMarkdown && needsRawWrapper(text));
-    const needsId = !!(data.summaryMember || data.relationMember || data.graftMember || isRaw);
+    const needsId = !!(data.summaryMember || data.relationMember || data.graftMember || data.boundaryMember || isRaw);
     const nodeMeta = needsId ? ` <!-- mm:node ${JSON.stringify(isRaw ? { id, raw: true } : { id })} -->` : '';
-    const ending = ((data.stylePreset || data.nodeStyle) ? styleMarker(data.stylePreset, data.nodeStyle) : '') + nodeMeta;
+    const iconMeta = data.icons?.length && typeof iconsMarker === 'function' ? iconsMarker(data.icons) : '';
+    const ending = iconMeta + ((data.stylePreset || data.nodeStyle) ? styleMarker(data.stylePreset, data.nodeStyle) : '') + nodeMeta;
     const note = data.note;
     if (depth < level) {
       if (isRaw) {

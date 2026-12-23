@@ -38,6 +38,7 @@ interface DataProps {
     type?:string,
     delta?:number,
     changes?:Array<{ node: INode; oldText: string; newText: string }>,
+    iconChanges?:Array<{ node: INode; oldIcons?: any[]; newIcons?: any[] }>,
 };
 
 export default class Exec{
@@ -140,6 +141,12 @@ export default class Exec{
                 if (data?.changes?.length) {
                     const mind = data.changes[0].node.mindmap;
                     this.history.execute(new cmd.BatchChangeNodeText(data.changes, mind));
+                }
+                break;
+            case 'setNodeIcons':
+                if (data?.iconChanges?.length) {
+                    const mind = data.iconChanges[0].node.mindmap;
+                    this.history.execute(new cmd.SetNodeIcons(data.iconChanges, mind));
                 }
                 break;
        }

@@ -7,6 +7,7 @@ import { styleClipboard } from './mindmap/style-clipboard';
 import { t } from './lang/helpers';
 import KeywordHighlighter from './mindmap/keyword-highlights';
 import { LAYOUT_DIRECTIONS, LayoutDirection, layoutDirectionLabelKey, normalizeLayoutDirection } from './mindmap/layout-config';
+import { THEME_PRESETS, BranchLineStyle } from './mindmap/theme-config';
 import { MarkdownRenderer } from 'obsidian';
 import { normalizeNodeNote } from './mindmap/node-note';
 
@@ -63,6 +64,16 @@ export default class MindMapPanel {
     private edgeToggle?: HTMLButtonElement;
     private autoOpened = false;
     private userPinned = false;
+    private activeTab: 'style' | 'canvas' = 'style';
+    private styleTabBtn!: HTMLButtonElement;
+    private canvasTabBtn!: HTMLButtonElement;
+    private stylePane!: HTMLElement;
+    private canvasPane!: HTMLElement;
+    private themeCards: HTMLButtonElement[] = [];
+    private lineStyleButtons: Record<BranchLineStyle, HTMLButtonElement> = {} as any;
+    private rainbowToggle!: HTMLInputElement;
+    private levelDisRange!: HTMLInputElement;
+    private nodeDisRange!: HTMLInputElement;
     constructor(private map: MindMap, host: HTMLElement, manage: () => void, private mobile = false) {
         this.doc = host.ownerDocument;
         this.element = document.createElement('aside'); this.element.className = 'mm-side-panel';
@@ -78,21 +89,48 @@ export default class MindMapPanel {
             host.appendChild(this.edgeToggle);
         }
         host.appendChild(this.element);
-        const title = document.createElement('h3'); title.textContent = t('Mind map panel'); this.element.appendChild(title);
+
+        const header = this.doc.createElement('div');
+        header.className = 'mm-drawer-header';
+        const title = this.doc.createElement('h3');
+        title.textContent = t('Format');
+        const close = this.doc.createElement('button');
+        close.type = 'button';
+        close.className = 'mm-drawer-close';
+        close.textContent = '×';
+        close.setAttribute('aria-label', t('Close mind map panel'));
+        close.addEventListener('click', () => { this.hide(); map.focusAfterHistory(); });
+        header.append(title, close);
+        this.element.appendChild(header);
+
         if (mobile) {
             this.element.classList.add('mm-mobile-panel'); this.element.hidden = true;
-            const close = document.createElement('button'); close.type = 'button';
-            close.className = 'mm-panel-close'; close.textContent = '×';
-            close.setAttribute('aria-label', t('Close mind map panel'));
-            close.addEventListener('click', () => { this.hide(); map.focusAfterHistory(); });
-            this.element.insertBefore(close, title);
             map.appEl.addEventListener('click', this.canvasClick);
         }
-        this.layoutControls();
+
+        const tabs = this.doc.createElement('div');
+        tabs.className = 'mm-segmented-tabs';
+        this.styleTabBtn = this.makePanelTab(t('Tab style'), 'style');
+        this.canvasTabBtn = this.makePanelTab(t('Tab canvas'), 'canvas');
+        tabs.append(this.styleTabBtn, this.canvasTabBtn);
+        this.element.appendChild(tabs);
+
+        const body = this.doc.createElement('div');
+        body.className = 'mm-drawer-body';
+        this.stylePane = this.doc.createElement('div');
+        this.stylePane.className = 'mm-panel-pane';
+        this.canvasPane = this.doc.createElement('div');
+        this.canvasPane.className = 'mm-panel-pane';
+        this.canvasPane.hidden = true;
+        body.append(this.stylePane, this.canvasPane);
+        this.element.appendChild(body);
+
+        this.themeControls(this.canvasPane);
+        this.layoutControls(this.canvasPane);
         if (!map.highlights) map.highlights = new KeywordHighlighter(map);
-        this.keywordControls();
-        this.noteControls();
-        const section = document.createElement('section'); this.element.appendChild(section);
+        this.keywordControls(this.canvasPane);
+
+        const section = document.createElement('section'); section.className = 'mm-panel-card'; this.stylePane.appendChild(section);
         this.heading = document.createElement('h4'); this.heading.className = 'mm-panel-style-heading'; section.appendChild(this.heading);
         this.status = document.createElement('p'); this.status.className = 'mm-panel-status'; section.appendChild(this.status);
         this.color = renderPresetColorPicker(section, undefined, () => this.apply('color', this.color.value), false);
@@ -133,9 +171,9 @@ export default class MindMapPanel {
         const wrapLabel = document.createElement('label'); wrapLabel.textContent = t('Wrap code lines');
         this.codeWrap = document.createElement('input'); this.codeWrap.type = 'checkbox'; this.codeWrap.setAttribute('aria-label', t('Wrap code lines'));
         this.codeWrap.addEventListener('change', () => map.applyLocalNodeStyle({codeWrap: this.codeWrap.checked})); wrapLabel.prepend(this.codeWrap); this.widthControls.appendChild(wrapLabel);
-        this.reset = document.createElement('button'); this.reset.type = 'button'; this.reset.textContent = t('Clear local node style');
+        this.reset = document.createElement('button'); this.reset.type = 'button'; this.reset.className = 'mm-panel-ghost-btn'; this.reset.textContent = t('Clear local node style');
         this.reset.addEventListener('click', () => { this.cancelFontSize(); map.applyLocalNodeStyle(); map.focusAfterHistory(); }); section.appendChild(this.reset);
-        this.presetSection = document.createElement('section'); this.presetSection.className = 'mm-panel-presets'; this.element.appendChild(this.presetSection);
+        this.presetSection = document.createElement('section'); this.presetSection.className = 'mm-panel-card mm-panel-presets'; this.stylePane.appendChild(this.presetSection);
         this.presetHeading = document.createElement('h4'); this.presetSection.appendChild(this.presetHeading);
         const styleActions = document.createElement('div'); styleActions.className = 'mm-panel-style-actions';
         this.copyStyleButton = this.makeStyleAction('Copy style', () => this.copyStyle());
@@ -176,14 +214,115 @@ export default class MindMapPanel {
         this.presetCancel.addEventListener('click', () => this.closePreset(true)); this.presetForm.appendChild(this.presetCancel);
         this.presetForm.addEventListener('submit', event => { event.preventDefault(); void this.createPreset(); });
         this.presetSection.appendChild(this.presetForm);
-        const settings = document.createElement('button'); settings.type = 'button'; settings.textContent = t('Manage style presets');
+        const settings = document.createElement('button'); settings.type = 'button'; settings.className = 'mm-panel-ghost-btn'; settings.textContent = t('Manage style presets');
         settings.addEventListener('click', manage); this.presetSection.appendChild(settings);
+        this.noteControls(this.stylePane);
         // Capture the range before a number input or native color picker takes focus.
         this.element.addEventListener('pointerdown', this.captureRange, true);
         this.doc.addEventListener('selectionchange', this.selectionChange);
-        map.on('toolbarChange', this.update); map.on('mindMapChange', this.update); map.on('editStateChange', this.handleEditStateChange); map.appEl.addEventListener('input', this.selectionChange);
+        map.on('toolbarChange', this.update); map.on('mindMapChange', this.update); map.on('editStateChange', this.handleEditStateChange); map.on('canvasBlankClick', this.hide); map.on('iconPanelVisibilityChange', this.syncEdgeVisibility); map.appEl.addEventListener('input', this.selectionChange);
         this.syncToggleVisual();
         this.update();
+    }
+    private makePanelTab(label: string, tab: 'style' | 'canvas'): HTMLButtonElement {
+        const btn = this.doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mm-segmented-tab' + (this.activeTab === tab ? ' is-active' : '');
+        btn.textContent = label;
+        btn.addEventListener('mousedown', e => e.preventDefault());
+        btn.addEventListener('click', () => this.switchTab(tab));
+        return btn;
+    }
+    private switchTab(tab: 'style' | 'canvas') {
+        this.activeTab = tab;
+        this.styleTabBtn.classList.toggle('is-active', tab === 'style');
+        this.canvasTabBtn.classList.toggle('is-active', tab === 'canvas');
+        this.stylePane.hidden = tab !== 'style';
+        this.canvasPane.hidden = tab !== 'canvas';
+    }
+    private themeControls(parent: HTMLElement) {
+        const section = this.doc.createElement('section');
+        section.className = 'mm-panel-card mm-panel-theme';
+        const heading = this.doc.createElement('h4');
+        heading.textContent = t('Theme');
+        section.appendChild(heading);
+
+        const grid = this.doc.createElement('div');
+        grid.className = 'mm-theme-grid';
+        this.themeCards = THEME_PRESETS.map(def => {
+            const card = this.doc.createElement('button');
+            card.type = 'button';
+            card.className = 'mm-theme-card';
+            card.dataset.themeId = def.id;
+            card.innerHTML = `<span class="mm-theme-preview" style="background:${def.previewBg}"><span class="mm-theme-dot" style="background:${def.previewRoot}"></span><span class="mm-theme-bar" style="background:${def.palette[0]}"></span><span class="mm-theme-bar" style="background:${def.palette[1] || def.palette[0]}"></span></span><span class="mm-theme-name">${t(def.labelKey as any)}</span>`;
+            card.addEventListener('mousedown', e => e.preventDefault());
+            card.addEventListener('click', () => {
+                if (this.pending || this.map.isComposing) return;
+                this.map.setPageTheme?.({ preset: def.id === 'default' ? undefined : def.id });
+                this.update();
+            });
+            grid.appendChild(card);
+            return card;
+        });
+        section.appendChild(grid);
+
+        const lineRow = this.doc.createElement('div');
+        lineRow.className = 'mm-panel-inline-group';
+        const lineLabel = this.doc.createElement('span');
+        lineLabel.className = 'mm-panel-field-label';
+        lineLabel.textContent = t('Line style');
+        const seg = this.doc.createElement('div');
+        seg.className = 'mm-mini-seg';
+        for (const [style, key] of [['curve', 'Line curve'], ['polyline', 'Line polyline'], ['straight', 'Line straight']] as const) {
+            const btn = this.doc.createElement('button');
+            btn.type = 'button';
+            btn.textContent = t(key as any);
+            btn.addEventListener('mousedown', e => e.preventDefault());
+            btn.addEventListener('click', () => {
+                if (this.pending || this.map.isComposing) return;
+                this.map.setPageTheme?.({ lineStyle: style });
+                this.update();
+            });
+            this.lineStyleButtons[style] = btn;
+            seg.appendChild(btn);
+        }
+        lineRow.append(lineLabel, seg);
+        section.appendChild(lineRow);
+
+        const rainbowRow = this.doc.createElement('label');
+        rainbowRow.className = 'mm-panel-check-row';
+        this.rainbowToggle = this.doc.createElement('input');
+        this.rainbowToggle.type = 'checkbox';
+        this.rainbowToggle.addEventListener('change', () => {
+            if (this.pending || this.map.isComposing) return;
+            this.map.setPageTheme?.({ rainbow: this.rainbowToggle.checked });
+            this.update();
+        });
+        rainbowRow.append(this.rainbowToggle, this.doc.createTextNode(t('Rainbow branches')));
+        section.appendChild(rainbowRow);
+
+        const makeSlider = (labelKey: string, min: number, max: number, defVal: number, prop: 'levelDis' | 'nodeDis') => {
+            const row = this.doc.createElement('label');
+            row.className = 'mm-panel-slider-row';
+            const lbl = this.doc.createElement('span');
+            lbl.textContent = t(labelKey as any);
+            const range = this.doc.createElement('input');
+            range.type = 'range';
+            range.min = String(min);
+            range.max = String(max);
+            range.value = String(defVal);
+            range.addEventListener('change', () => {
+                if (this.pending || this.map.isComposing) return;
+                this.map.setPageTheme?.({ [prop]: Number(range.value) });
+                this.update();
+            });
+            row.append(lbl, range);
+            section.appendChild(row);
+            return range;
+        };
+        this.levelDisRange = makeSlider('Horizontal spacing', 24, 96, 40, 'levelDis');
+        this.nodeDisRange = makeSlider('Vertical spacing', 4, 40, 8, 'nodeDis');
+        parent.appendChild(section);
     }
     private makeStyleAction(label: 'Copy style' | 'Paste style', run: () => void) {
         const button = this.doc.createElement('button'); button.type = 'button'; button.textContent = t(label);
@@ -214,9 +353,9 @@ export default class MindMapPanel {
             this.map.focusAfterHistory();
         }
     }
-    private noteControls() {
+    private noteControls(parent: HTMLElement = this.stylePane) {
         const section = this.doc.createElement('section');
-        section.className = 'mm-panel-note';
+        section.className = 'mm-panel-card mm-panel-note';
         const heading = this.doc.createElement('h4');
         heading.textContent = t('Node note');
         const preview = this.doc.createElement('div');
@@ -254,15 +393,15 @@ export default class MindMapPanel {
         });
         actions.append(editBtn, deleteBtn);
         section.append(heading, preview, actions);
-        this.element.appendChild(section);
+        parent.appendChild(section);
         this.noteSection = section;
         this.notePreview = preview;
         this.noteEditButton = editBtn;
         this.noteDeleteButton = deleteBtn;
     }
 
-    private layoutControls() {
-        const section = this.doc.createElement('section'); section.className = 'mm-panel-layout';
+    private layoutControls(parent: HTMLElement = this.canvasPane) {
+        const section = this.doc.createElement('section'); section.className = 'mm-panel-card mm-panel-layout';
         const heading = this.doc.createElement('h4'); heading.textContent = t('Mind map layout'); section.appendChild(heading);
         this.layoutSelect = this.doc.createElement('select');
         this.layoutSelect.setAttribute('aria-label', t('Mind map layout direct'));
@@ -312,7 +451,7 @@ export default class MindMapPanel {
             return btn;
         });
         section.appendChild(levelRow);
-        this.element.appendChild(section);
+        parent.appendChild(section);
     }
     private makeLayoutAction(label: 'Expand all node' | 'Collapse all node', run: () => void) {
         const button = this.doc.createElement('button'); button.type = 'button'; button.textContent = t(label);
@@ -320,9 +459,9 @@ export default class MindMapPanel {
         button.addEventListener('click', run);
         return button;
     }
-    private keywordControls() {
+    private keywordControls(parent: HTMLElement = this.canvasPane) {
         const highlights = this.map.highlights!;
-        const section = this.doc.createElement('section'); section.className = 'mm-panel-keywords';
+        const section = this.doc.createElement('section'); section.className = 'mm-panel-card mm-panel-keywords';
         const heading = this.doc.createElement('h4'); heading.textContent = t('Highlight keywords'); section.appendChild(heading);
         const form = this.doc.createElement('form'); form.className = 'mm-keyword-form';
         const input = this.doc.createElement('input'); input.type = 'text'; input.maxLength = 200;
@@ -353,9 +492,16 @@ export default class MindMapPanel {
             highlights.set([...highlights.keywords, input.value]); input.value = ''; render(); input.focus();
         });
         wholeWord.addEventListener('change', () => highlights.set(highlights.keywords, wholeWord.checked));
-        render(); this.element.appendChild(section);
+        render(); parent.appendChild(section);
     }
-    private hide() { this.element.hidden = true; this.cancelFontSize(); }
+    hide = () => {
+        if (this.element.hidden) return;
+        this.autoOpened = false;
+        this.userPinned = false;
+        this.element.hidden = true;
+        this.cancelFontSize();
+        this.syncToggleVisual();
+    };
     private canvasClick = (event: MouseEvent) => {
         if (Date.now() < this.map._suppressClickUntil || this.map.editNode?.data.isEdit) return;
         const target = event.target as HTMLElement;
@@ -537,6 +683,32 @@ export default class MindMapPanel {
         this.expandAllButton.disabled = !ready || composing || !this.map.canExpandAllNodes();
         this.collapseAllButton.disabled = !ready || composing || !this.map.canCollapseAllNodes();
         this.levelButtons.forEach(btn => { btn.disabled = !ready || composing; });
+        const themeCfg = this.map.pageTheme || {};
+        const activeTheme = themeCfg.preset || 'default';
+        this.themeCards.forEach(card => {
+            card.classList.toggle('is-active', card.dataset.themeId === activeTheme);
+            card.disabled = !ready || composing || !!this.map.themePreserved;
+        });
+        const activeLine: BranchLineStyle = themeCfg.lineStyle || 'curve';
+        (['curve', 'polyline', 'straight'] as const).forEach(style => {
+            const btn = this.lineStyleButtons[style];
+            if (btn) {
+                btn.classList.toggle('is-active', activeLine === style);
+                btn.disabled = !ready || composing || !!this.map.themePreserved;
+            }
+        });
+        if (this.rainbowToggle) {
+            this.rainbowToggle.checked = themeCfg.rainbow !== false;
+            this.rainbowToggle.disabled = !ready || composing || !!this.map.themePreserved;
+        }
+        if (this.levelDisRange) {
+            this.levelDisRange.value = String(themeCfg.levelDis ?? 40);
+            this.levelDisRange.disabled = !ready || composing || !!this.map.themePreserved;
+        }
+        if (this.nodeDisRange) {
+            this.nodeDisRange.value = String(themeCfg.nodeDis ?? 8);
+            this.nodeDisRange.disabled = !ready || composing || !!this.map.themePreserved;
+        }
         const nodes = ready ? this.map.getSelectedNodes() : [];
         if (this.mobile && !nodes.length) this.hide();
         const presets = this.map.setting.nodeStylePresets || [];
@@ -655,6 +827,10 @@ export default class MindMapPanel {
             this.select.value = mixed ? '__mixed__' : value;
         }
     };
+    private syncEdgeVisibility = () => {
+        if (!this.edgeToggle) return;
+        this.edgeToggle.hidden = !!this.map.iconPanel?.isOpen;
+    };
     private syncToggleVisual() {
         const collapsed = this.element.hidden;
         if (this.edgeToggle) {
@@ -663,6 +839,7 @@ export default class MindMapPanel {
             const label = t(collapsed ? 'Expand mind map panel' : 'Collapse mind map panel');
             this.edgeToggle.title = label;
             this.edgeToggle.setAttribute('aria-label', label);
+            this.syncEdgeVisibility();
         }
         this.map.emit?.('panelVisibilityChange', !collapsed);
     }
@@ -671,7 +848,9 @@ export default class MindMapPanel {
         const state = event && typeof event === 'object' && 'detail' in event ? event.detail : event;
         const editing = !!state?.editing || !!this.map.editNode?.data.isEdit;
         if (editing) {
+            this.switchTab('style');
             if (this.element.hidden) {
+                this.map.iconPanel?.hide?.();
                 this.element.hidden = false;
                 this.autoOpened = true;
                 this.syncToggleVisual();
@@ -686,6 +865,7 @@ export default class MindMapPanel {
     };
     toggle() {
         const opening = this.element.hidden;
+        if (opening) this.map.iconPanel?.hide?.();
         this.element.hidden = !opening;
         this.autoOpened = false;
         this.userPinned = opening;
@@ -696,6 +876,8 @@ export default class MindMapPanel {
     destroy() {
         if (this.updateKeywords) this.map.off('keywordHighlightsChange', this.updateKeywords);
         this.map.off('editStateChange', this.handleEditStateChange);
+        this.map.off('canvasBlankClick', this.hide);
+        this.map.off('iconPanelVisibilityChange', this.syncEdgeVisibility);
         this.edgeToggle?.remove();
         this.cancelFontSize();
         this.map.appEl.removeEventListener('click', this.canvasClick);
