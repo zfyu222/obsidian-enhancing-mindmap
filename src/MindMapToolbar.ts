@@ -21,8 +21,10 @@ export default class MindMapToolbar {
     const editor = map.editNode || map.selectNode;
     const draft = !!editor?.data.isEdit && editor.contentEl.textContent !== editor.data.text;
 
-    this.buttons.undo.disabled = !map.exec.history.undos.length && !draft;
-    this.buttons.redo.disabled = !map.exec.history.redos.length;
+    const canUndo = typeof map.canUndo === 'function' ? map.canUndo() : !!map.exec.history.undos.length;
+    const canRedo = typeof map.canRedo === 'function' ? map.canRedo() : !!map.exec.history.redos.length;
+    this.buttons.undo.disabled = !canUndo && !draft;
+    this.buttons.redo.disabled = !canRedo;
     if (this.buttons.formatBrush) {
       this.buttons.formatBrush.disabled = !ready || (!map.formatBrushActive && !map.getSelectedNodes().length);
       this.buttons.formatBrush.setAttribute('aria-pressed', String(!!map.formatBrushActive));

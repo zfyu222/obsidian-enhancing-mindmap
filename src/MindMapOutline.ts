@@ -385,10 +385,12 @@ export default class MindMapOutline {
   private updateControls() {
     const node = this.selected();
     const history = this.map.exec.history;
+    const canUndo = typeof this.map.canUndo === 'function' ? this.map.canUndo() : history.canUndo();
+    const canRedo = typeof this.map.canRedo === 'function' ? this.map.canRedo() : history.canRedo();
     const changed = !!this.draft && (this.draft.action === 'edit' ?
       this.input.value !== this.draft.node.data.text : !!this.input.value.trim());
-    this.undoButton.disabled = this.fulltextActive || (!history.canUndo() && !changed);
-    this.redoButton.disabled = this.fulltextActive || (!history.canRedo() || changed);
+    this.undoButton.disabled = this.fulltextActive || (!canUndo && !changed);
+    this.redoButton.disabled = this.fulltextActive || (!canRedo || changed);
     this.fulltextButton.setAttribute('aria-pressed', String(this.fulltextActive));
     this.fulltextButton.disabled = !this.map.root;
     this.childButton.disabled = !node;

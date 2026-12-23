@@ -11,11 +11,13 @@ class History {
     }
 
     decorate?: (command: any) => any;
+    onExecute?: () => void;
 
     execute(command:Command) {
         if (this.decorate) command = this.decorate(command);
         if (command.execute()){
             this.clearRedo();
+            this.onExecute?.();
             var length = this.undos.length;
             if (length >= this.limit) {
                 this.undos.shift();

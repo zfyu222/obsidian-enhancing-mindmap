@@ -403,3 +403,119 @@ test('Pointer-anchored scale, trackpad pinch float zoom, smoothCenterOnNode, and
   assert.equal(map.containerEL.lastScrollTo.left, 1375);
   assert.equal(map.containerEL.lastScrollTo.top, 880);
 });
+
+test('Unified document-level undo/redo covers fulltext edit, version restore (setViewData), and page mutations', () => {
+  const pagesModel = loadTs('src/pages/model.ts');
+  const layoutConfig = loadTs('src/mindmap/layout-config.ts');
+  const themeConfig = loadTs('src/mindmap/theme-config.ts');
+  const boundariesModel = loadTs('src/boundaries/model.ts');
+  const relationsModel = loadTs('src/relations/model.ts');
+  const summaryMarkdown = loadTs('src/summary/markdown.ts', {
+    '../nodeStyles': loadTs('src/nodeStyles.ts'),
+    '../mindmap/node-icons': loadTs('src/mindmap/node-icons.ts'),
+    '../mindmap/node-note': loadTs('src/mindmap/node-note.ts'),
+    '../mindmap/raw-node': loadTs('src/mindmap/raw-node.ts')
+  });
+  const pagesDocument = loadTs('src/pages/document.ts', {
+    '../relations/model': relationsModel,
+    '../summary/markdown': summaryMarkdown,
+    '../mindmap/layout-config': layoutConfig,
+    '../mindmap/theme-config': themeConfig,
+    '../boundaries/model': boundariesModel,
+    './model': pagesModel
+  });
+  const MindMapView = loadTs('src/MindMapView.ts', {
+    obsidian: { TextFileView: class {}, Platform: {}, Menu: class {}, Notice: class {}, parseLinktext: () => ({}) },
+    './save-export': { saveExport: async () => '' },
+    './html-export': { standaloneHtml: () => '' },
+    './image-export': { imageSnapshot: () => ({}), imageFilename: () => '' },
+    './xmind-export': { exportXMindBlob: async () => ({}) },
+    './MindMapPanel': { default: class {} },
+    './search/navigation': { SearchNavigation: class {} },
+    './relations/model': relationsModel,
+    './grafts/model': loadTs('src/grafts/model.ts'),
+    './summary/markdown': summaryMarkdown,
+    './mindmap/layout-config': layoutConfig,
+    './mindmap/theme-config': themeConfig,
+    './boundaries/model': boundariesModel,
+    './main': { default: class {} },
+    './constants': loadTs('src/constants.ts'),
+    './mindmap/mindmap': { default: class {} },
+    './mindmap/INode': { default: class {} },
+    './MindMapToolbar': { default: class {} },
+    './MindMapOutline': { default: class {} },
+    './mindmap/search-bar': { default: class {} },
+    './mindmap/shortcuts-modal': { default: class {} },
+    './mindmap/icon-panel': { default: class {} },
+    './mindmap/minimap': { default: class {} },
+    './mindmap/status-capsule': { default: class {} },
+    './mindmap/recent-maps': { default: class {} },
+    './PageTabs': { default: class {} },
+    './pages/model': pagesModel,
+    './pages/document': pagesDocument,
+    './pages/serialize': { treeMarkdown: () => '' },
+    './markmapLib/markmap-lib': { Transformer: class { transform(t) { return { root: { t: 'root', v: t, c: [] } }; } } },
+    'randomcolor': () => '#3b82f6',
+    './lang/helpers': { t: k => k },
+    'dom-to-image': {},
+    './dom-to-image-more.js': {}
+  }).MindMapView;
+
+  const view = Object.create(MindMapView.prototype);
+  let renders = 0;
+  let saves = 0;
+  view.file = { path: 'Raw/demo.md' };
+  view.plugin = { settings: { headLevel: 2 } };
+  view.app = { workspace: { getActiveFile: () => ({ basename: 'demo' }) } };
+  view.renderActivePage = () => { renders++; if (view.mindmap) view.mindmap.root = null; };
+  view.requestSave = () => { saves++; };
+  view.clear = () => {};
+
+  const v1 = '---\nmindmap-plugin: basic\n---\n\n# V1\n- A';
+  const v2 = '---\nmindmap-plugin: basic\n---\n\n# V2 Restored\n- B';
+  view.setViewData(v1, false);
+  assert.equal(view.canUndoDocument(), false);
+  assert.equal(view.canRedoDocument(), false);
+
+  // 1. Simulate Version History restore overwriting same file
+  view.setViewData(v2, true);
+  assert.equal(view.canUndoDocument(), true);
+  assert.equal(view.canRedoDocument(), false);
+
+  // Undo reverts back to V1
+  assert.equal(view.undoDocument(), true);
+  assert.equal(view.data, v1);
+  assert.equal(view.canUndoDocument(), false);
+  assert.equal(view.canRedoDocument(), true);
+  assert.ok(saves >= 1);
+
+  // Redo restores V2
+  assert.equal(view.redoDocument(), true);
+  assert.equal(view.data, v2);
+  assert.equal(view.canUndoDocument(), true);
+  assert.equal(view.canRedoDocument(), false);
+
+  // 2. Fulltext edit pushes undo snapshot and supports undo/redo
+  view.mindmap = {
+    root: {},
+    getTreeMarkdown: () => '# V2 Restored\n- B',
+    relations: { markdown: () => '', snapshot: () => [] },
+    summaries: { markdown: () => '', data: () => [] },
+    boundaries: { markdown: () => '', snapshot: () => [] },
+    grafts: { markdown: () => '' }
+  };
+  const res = view.applyFullTextMarkdown('# V3 Fulltext\n- C');
+  assert.equal(res.ok, true);
+  assert.ok(view.data.includes('# V3 Fulltext'));
+  assert.equal(view.canUndoDocument(), true);
+  assert.equal(view.undoDocument(), true);
+  assert.ok(view.data.includes('# V2 Restored'));
+  assert.equal(view.redoDocument(), true);
+  assert.ok(view.data.includes('# V3 Fulltext'));
+
+  // 3. New canvas command clears document redo after undo
+  assert.equal(view.undoDocument(), true);
+  assert.equal(view.canRedoDocument(), true);
+  view.clearDocumentRedo();
+  assert.equal(view.canRedoDocument(), false);
+});

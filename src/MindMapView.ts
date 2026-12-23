@@ -81,6 +81,11 @@ export class MindMapView extends TextFileView implements HoverParent {
   /** Source node of a graft whose target may be chosen on another page. */
   pendingGraftSource = '';
   private pageErrorShown = false;
+  private docUndoStack: Array<{ data: string; activePageId: string }> = [];
+  private docRedoStack: Array<{ data: string; activePageId: string }> = [];
+  private historyFilePath = '';
+  private lastSyncedData = '';
+  private restoringDocHistory = false;
   private foreignTrees?: Map<string, INode>;
   private foreignBaselines?: Map<string, string>;
   private graftDocument = { entries: [] as GraftData[], preserved: '', raw: '', main: '' };
@@ -349,17 +354,102 @@ export class MindMapView extends TextFileView implements HoverParent {
   }
 
   /** Capture every loaded page and write the whole document once. */
-  saveDocument() {
+  saveDocument(captureLive = true) {
     if (!this.mindmap || !this.pageDocument) return;
     this.yamlString = this.getFrontMatter();
-    this.captureActivePage();
-    this.captureForeignPages();
+    if (captureLive) {
+      this.captureActivePage();
+      this.captureForeignPages();
+    }
     this.data = this.yamlString + this.pageDocument.compose(this.mindmap.grafts?.markdown() || '');
+    this.lastSyncedData = this.data;
     try {
       this.requestSave();
     } catch (err) {
       console.log(err);
       new Notice(`${t("Save fail")}`);
+    }
+  }
+
+  private normalizeDocText(value: string): string {
+    return (value ?? '').replace(/\r\n/g, '\n');
+  }
+
+  private currentDocumentSnapshot(): { data: string; activePageId: string } {
+    if (this.mindmap?.root && this.pageDocument) {
+      this.yamlString = this.getFrontMatter();
+      this.captureActivePage();
+      this.captureForeignPages();
+      const data = this.yamlString + this.pageDocument.compose(this.mindmap.grafts?.markdown() || '');
+      return { data, activePageId: this.activePageId };
+    }
+    return { data: this.data || this.lastSyncedData || '', activePageId: this.activePageId };
+  }
+
+  private pushDocumentUndo(snapshot: { data: string; activePageId: string }) {
+    if (!snapshot?.data) return;
+    if (!this.docUndoStack) this.docUndoStack = [];
+    if (!this.docRedoStack) this.docRedoStack = [];
+    const norm = this.normalizeDocText(snapshot.data);
+    const prev = this.docUndoStack[this.docUndoStack.length - 1];
+    if (prev && this.normalizeDocText(prev.data) === norm) return;
+    this.docUndoStack.push({ data: snapshot.data, activePageId: snapshot.activePageId || '' });
+    if (this.docUndoStack.length > 60) this.docUndoStack.shift();
+    this.docRedoStack.length = 0;
+  }
+
+  clearDocumentRedo() {
+    if (this.docRedoStack?.length) this.docRedoStack.length = 0;
+  }
+
+  canUndoDocument(): boolean {
+    return (this.docUndoStack?.length || 0) > 0;
+  }
+
+  canRedoDocument(): boolean {
+    return (this.docRedoStack?.length || 0) > 0;
+  }
+
+  undoDocument(): boolean {
+    if (!this.docUndoStack?.length) return false;
+    const current = this.currentDocumentSnapshot();
+    const target = this.docUndoStack.pop()!;
+    if (!this.docRedoStack) this.docRedoStack = [];
+    this.docRedoStack.push(current);
+    if (this.docRedoStack.length > 60) this.docRedoStack.shift();
+    this.restoreDocumentSnapshot(target);
+    return true;
+  }
+
+  redoDocument(): boolean {
+    if (!this.docRedoStack?.length) return false;
+    const current = this.currentDocumentSnapshot();
+    const target = this.docRedoStack.pop()!;
+    if (!this.docUndoStack) this.docUndoStack = [];
+    this.docUndoStack.push(current);
+    if (this.docUndoStack.length > 60) this.docUndoStack.shift();
+    this.restoreDocumentSnapshot(target);
+    return true;
+  }
+
+  private restoreDocumentSnapshot(snapshot: { data: string; activePageId: string }) {
+    this.restoringDocHistory = true;
+    try {
+      this.data = snapshot.data;
+      this.lastSyncedData = snapshot.data;
+      this.yamlString = this.getFrontMatter();
+      this.loadPages();
+      if (snapshot.activePageId && this.pageDocument?.find(snapshot.activePageId)) {
+        this.pageDocument.setActive(snapshot.activePageId);
+      }
+      this.renderActivePage();
+      try {
+        this.requestSave?.();
+      } catch (err) {
+        console.log(err);
+      }
+    } finally {
+      this.restoringDocHistory = false;
     }
   }
 
@@ -381,6 +471,7 @@ export class MindMapView extends TextFileView implements HoverParent {
     const body = (hasFrontMatter ? normalized.slice(fmMatch[0].length) : normalized).trim();
     if (!body) return { ok: false, error: t('Outline text cannot be empty') };
     const isFullDocument = hasFrontMatter || /^<!-- mm:page /m.test(body) || /^<!-- mm:grafts /m.test(body);
+    const beforeSnapshot = this.currentDocumentSnapshot();
     try {
       if (isFullDocument) {
         const nextGrafts = extractGrafts(body);
@@ -391,13 +482,14 @@ export class MindMapView extends TextFileView implements HoverParent {
         }
         // Validate active page tree before replacing state.
         this.mdToData(nextDoc.active().tree);
+        this.pushDocumentUndo(beforeSnapshot);
         if (hasFrontMatter) this.yamlString = fmMatch[0].trimEnd() + '\n\n';
         this.graftDocument = nextGrafts;
         this.pageDocument = nextDoc;
         this.foreignTreeMap().clear();
         this.foreignBaselineMap().clear();
         this.renderActivePage();
-        this.saveDocument();
+        this.saveDocument(false);
         return { ok: true };
       }
 
@@ -410,6 +502,7 @@ export class MindMapView extends TextFileView implements HoverParent {
       this.mdToData(nextTree);
       const page = this.activePage();
       if (!page) return { ok: false, error: t('Save fail') };
+      this.pushDocumentUndo(beforeSnapshot);
       const hasRelations = !!relations.raw || !!relations.preserved;
       const hasSummaries = !!summaries.raw || !!summaries.preserved;
       const hasLayout = !!layout.raw || !!layout.preserved;
@@ -424,7 +517,7 @@ export class MindMapView extends TextFileView implements HoverParent {
         layoutDirect: hasLayout ? layout.direct : page.layoutDirect
       });
       this.renderActivePage();
-      this.saveDocument();
+      this.saveDocument(false);
       return { ok: true };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -543,18 +636,21 @@ export class MindMapView extends TextFileView implements HoverParent {
   addPage() {
     if (!this.mindmap || !this.pageDocument) return;
     this.commitDraft();
-    this.captureActivePage();
-    this.captureForeignPages();
+    const beforeSnapshot = this.currentDocumentSnapshot();
+    this.pushDocumentUndo(beforeSnapshot);
     const name = `${t('Page')} ${this.pages.length + 1}`;
     this.pageDocument.add(name, `# ${name}`);
     this.renderActivePage();
-    this.saveDocument();
+    this.saveDocument(false);
   }
 
   renamePage(id: string, name: string) {
+    const beforeSnapshot = this.currentDocumentSnapshot();
     if (!this.pageDocument?.rename(id, name)) return;
+    this.pushDocumentUndo(beforeSnapshot);
     this.pageTabs?.render();
-    this.saveDocument();
+    this.saveDocument(false);
+    this.toolbar?.update();
   }
 
   deletePage(id: string) {
@@ -566,12 +662,13 @@ export class MindMapView extends TextFileView implements HoverParent {
     const page = this.pageDocument.find(id);
     if (!page) return;
     this.commitDraft();
-    this.captureActivePage();
+    const beforeSnapshot = this.currentDocumentSnapshot();
+    this.pushDocumentUndo(beforeSnapshot);
     this.removeGraftLinksOf(page);
     this.pageDocument.remove(id);
     this.foreignTreeMap().delete(id);
     this.renderActivePage();
-    this.saveDocument();
+    this.saveDocument(false);
   }
 
   /** Links to a removed page cannot survive because their endpoints are gone. */
@@ -676,9 +773,24 @@ export class MindMapView extends TextFileView implements HoverParent {
   }
 
   setViewData(data: string, clear = false) {
+    const filePath = this.file?.path || '';
+    const sameFile = !!filePath && filePath === this.historyFilePath;
+    const prevData = this.lastSyncedData || this.data || '';
+    const prevPageId = this.activePageId;
+    if (!this.restoringDocHistory) {
+      if (!sameFile) {
+        this.docUndoStack = [];
+        this.docRedoStack = [];
+        this.historyFilePath = filePath;
+      } else if (prevData && this.normalizeDocText(data) !== this.normalizeDocText(prevData)) {
+        // Record external content updates (e.g. Version History restore, LiveSync, Markdown edit) into undo stack
+        this.pushDocumentUndo({ data: prevData, activePageId: prevPageId });
+      }
+    }
     if (clear) this.clear();
     this.data = data;
-    if (this.file?.path) this.plugin?.recordRecentMindMap?.(this.file.path);
+    this.lastSyncedData = data;
+    if (filePath) this.plugin?.recordRecentMindMap?.(filePath);
     this.yamlString = this.getFrontMatter();
     this.loadPages();
     this.renderActivePage();
@@ -700,6 +812,8 @@ export class MindMapView extends TextFileView implements HoverParent {
   private renderActivePage() {
     const currentHighlights = this.mindmap?.path === this.file?.path ? this.mindmap?.highlights : undefined;
     const highlightState = currentHighlights && {keywords: currentHighlights.keywords.slice(), wholeWord: currentHighlights.wholeWord, colors: currentHighlights.keywords.map(keyword => currentHighlights.color(keyword))};
+    const prevSplit = !!this.outline?.splitMode;
+    const prevSplitCollapsed = !!this.outline?.splitCollapsed;
     const generation=++this.renderGeneration;this.searchReady=false;clearTimeout(this.initTimer);this.searchNavigation.beginRender();
     this.outline?.destroy();
     this.outline = null;
@@ -730,6 +844,10 @@ export class MindMapView extends TextFileView implements HoverParent {
     this.contentEl.appendChild(body); body.appendChild(viewport);
     this.plugin.installTextPresetStyles?.(body.ownerDocument);
     this.mindmap = new MindMap(mindData, viewport, this.plugin.settings);
+    this.mindmap.view = this;
+    if (this.mindmap.exec?.history) {
+      this.mindmap.exec.history.onExecute = () => this.clearDocumentRedo();
+    }
     this.mindmap.pageLayoutDirect = page.layoutDirect;
     this.mindmap.layoutPreserved = page.layout.preserved;
     this.mindmap.pageTheme = page.theme?.config ? { ...page.theme.config } : undefined;
@@ -804,7 +922,9 @@ export class MindMapView extends TextFileView implements HoverParent {
     });
     if (this.outlineMode) {
       this.createOutline();
+      if (prevSplit) this.outline.splitMode = true;
       this.outline.setActive(true);
+      if (prevSplit && prevSplitCollapsed) this.outline.setSplitCollapsed(true);
     }
     this.mindmap.colors = this.colors;
     const finish = () => {

@@ -3044,21 +3044,39 @@ export default class MindMap {
         else this.appEl.focus({ preventScroll: true });
     }
 
+    canUndo(): boolean {
+        return !!this.exec?.history?.canUndo?.() || !!this.view?.canUndoDocument?.();
+    }
+
+    canRedo(): boolean {
+        return !!this.exec?.history?.canRedo?.() || !!this.view?.canRedoDocument?.();
+    }
+
     undo() {
         this.textFormatMenu?.close();
         this.finishEditingForHistory();
-        this.exec.undo();
-        this.emit('toolbarChange');
-        this.focusAfterHistory();
+        const hasCmdUndo = typeof this.exec?.history?.canUndo === 'function' ? this.exec.history.canUndo() : true;
+        if (hasCmdUndo) {
+            this.exec.undo();
+            this.emit('toolbarChange');
+            this.focusAfterHistory();
+        } else if (!this.view?.undoDocument?.()) {
+            this.emit('toolbarChange');
+        }
         console.log("Undo");
     }
 
     redo() {
         this.textFormatMenu?.close();
         this.finishEditingForHistory();
-        this.exec.redo();
-        this.emit('toolbarChange');
-        this.focusAfterHistory();
+        const hasCmdRedo = typeof this.exec?.history?.canRedo === 'function' ? this.exec.history.canRedo() : true;
+        if (hasCmdRedo) {
+            this.exec.redo();
+            this.emit('toolbarChange');
+            this.focusAfterHistory();
+        } else if (!this.view?.redoDocument?.()) {
+            this.emit('toolbarChange');
+        }
         console.log("Redo");
     }
 
