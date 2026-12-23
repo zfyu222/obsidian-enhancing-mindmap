@@ -2348,6 +2348,48 @@ div.workspace-leaf-content[data-type="mindmap"] .livesync-status {
   width: 14px;
   height: 14px;
 }
+.mm-inline-code-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  vertical-align: baseline;
+}
+.mm-inline-code-wrap > code {
+  overflow-wrap: anywhere;
+}
+.mm-inline-code-wrap button.mm-inline-code-copy-btn {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 18px !important;
+  height: 18px !important;
+  min-width: 18px !important;
+  min-height: 18px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 4px !important;
+  background: transparent !important;
+  color: var(--text-muted) !important;
+  box-shadow: none !important;
+  opacity: 0.45;
+  cursor: pointer;
+  transition: opacity 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+.mm-inline-code-wrap:hover button.mm-inline-code-copy-btn {
+  opacity: 0.85;
+}
+.mm-inline-code-wrap button.mm-inline-code-copy-btn:hover {
+  opacity: 1 !important;
+  background: var(--background-modifier-hover) !important;
+  color: var(--text-normal) !important;
+}
+.mm-inline-code-wrap button.mm-inline-code-copy-btn.is-copied {
+  opacity: 1 !important;
+  color: var(--color-green, #16a34a) !important;
+}
 .mm-code-nowrap .mm-node-content pre, .mm-code-nowrap .mm-node-content pre code { white-space: pre !important; overflow-wrap: normal !important; word-break: normal !important; }
 
 .mm-code-wrap .mm-node-content pre, .mm-code-wrap .mm-node-content pre code { white-space: pre-wrap !important; overflow-wrap: anywhere !important; word-break: normal !important; }

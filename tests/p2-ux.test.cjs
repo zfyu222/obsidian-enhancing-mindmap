@@ -648,6 +648,7 @@ test('Right-side panels all have tooltip-free close buttons, and split-outline h
     './mindmap/raw-node': { rawNodeBlocks: () => [] },
     './mindmap/selection': { containsNode: () => false },
     './mindmap/unified-menu': loadTs('src/mindmap/unified-menu.ts'),
+    './mindmap/inline-code-copy': loadTs('src/mindmap/inline-code-copy.ts'),
     './pages/serialize': { treeMarkdown: () => '' }
   }).default;
 
@@ -851,4 +852,75 @@ test('insertNodeSnippet places cursor in the middle blank line of inserted code 
   assert.equal(node._sel.range.startContainer, node.contentEl);
   assert.equal(node._sel.range.startOffset, 4);
   assert.equal(node._sel.range.endOffset, 4);
+});
+
+test('enhanceInlineCodeCopy decorates inline <code> only (not <pre><code>) and copies exact text on click', async () => {
+  const { enhanceInlineCodeCopy } = loadTs('src/mindmap/inline-code-copy.ts');
+  let copiedText = '';
+  const makeNode = (tag, text = '', inPre = false) => {
+    const classes = new Set();
+    const listeners = {};
+    const node = {
+      tagName: tag.toUpperCase(),
+      textContent: text,
+      className: '',
+      innerHTML: '',
+      children: [],
+      parentNode: null,
+      parentElement: null,
+      classList: {
+        add(...cs) { cs.forEach(c => classes.add(c)); },
+        remove(...cs) { cs.forEach(c => classes.delete(c)); },
+        contains(c) { return classes.has(c); }
+      },
+      closest: sel => (sel === 'pre' && inPre ? {} : null),
+      insertBefore(newChild, refChild) {
+        const idx = this.children.indexOf(refChild);
+        if (idx >= 0) this.children.splice(idx, 0, newChild);
+        else this.children.push(newChild);
+        newChild.parentNode = this;
+        newChild.parentElement = this;
+        return newChild;
+      },
+      appendChild(child) {
+        if (child.parentNode) {
+          const i = child.parentNode.children.indexOf(child);
+          if (i >= 0) child.parentNode.children.splice(i, 1);
+        }
+        this.children.push(child);
+        child.parentNode = this;
+        child.parentElement = this;
+        return child;
+      },
+      addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+      click() { (listeners.click || []).forEach(fn => fn({ preventDefault() {}, stopPropagation() {} })); }
+    };
+    return node;
+  };
+  const doc = {
+    createElement: tag => makeNode(tag),
+    defaultView: { navigator: { clipboard: { writeText: async t => { copiedText = t; } } } }
+  };
+  const container = makeNode('div');
+  container.ownerDocument = doc;
+  const p = makeNode('p');
+  container.appendChild(p);
+  const inlineCode = makeNode('code', 'git status', false);
+  p.appendChild(inlineCode);
+  const blockCode = makeNode('code', 'const x = 1;', true);
+  container.appendChild(blockCode);
+  container.querySelectorAll = sel => (sel === 'code' ? [inlineCode, blockCode] : []);
+
+  const decorated = enhanceInlineCodeCopy(container);
+  assert.equal(decorated, 1);
+  // Idempotent on re-run
+  assert.equal(enhanceInlineCodeCopy(container), 0);
+
+  const wrap = p.children[0];
+  assert.equal(wrap.className, 'mm-inline-code-wrap');
+  const btn = wrap.children[1];
+  assert.equal(btn.className, 'mm-inline-code-copy-btn');
+  btn.click();
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(copiedText, 'git status');
 });

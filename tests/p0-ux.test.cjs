@@ -494,7 +494,8 @@ test('INode collapse badge displays hidden descendant count and caps at 99+', ()
     '../lang/helpers': { t: k => k },
     '../nodeStyles': loadTs('src/nodeStyles.ts'),
     './node-note': loadTs('src/mindmap/node-note.ts'),
-    './node-icons': loadTs('src/mindmap/node-icons.ts')
+    './node-icons': loadTs('src/mindmap/node-icons.ts'),
+    './inline-code-copy': loadTs('src/mindmap/inline-code-copy.ts')
   }, { document: doc }).default;
   const makeFake = (children = []) => Object.assign(Object.create(INode.prototype), {
     children,

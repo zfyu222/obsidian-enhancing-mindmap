@@ -5,6 +5,7 @@ import type INode from './mindmap/INode';
 import { t } from './lang/helpers';
 import { containsNode } from './mindmap/selection';
 import { unifyMenu } from './mindmap/unified-menu';
+import { enhanceInlineCodeCopy } from './mindmap/inline-code-copy';
 
 type Label = Parameters<typeof t>[0];
 type DraftAction = 'edit' | 'child' | 'sibling';
@@ -892,6 +893,7 @@ export default class MindMapOutline {
   private async renderMarkdown(text: string, container: HTMLElement, renderer: Component) {
     const sourcePath = this.view.file?.path || this.map.path || '';
     await MarkdownRenderer.renderMarkdown(text, container, sourcePath, renderer);
+    enhanceInlineCodeCopy?.(container);
     this.view.renderImageEmbeds(container, sourcePath);
   }
 
