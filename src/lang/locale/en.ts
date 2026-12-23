@@ -416,4 +416,11 @@ export default {
     'Export to XMind': 'Export to XMind (.xmind)',
     'XMind exported': 'XMind exported',
     'Export failed': 'Export failed',
+    'Open version history': 'Open version history',
+    'File recovery snapshots unavailable': 'File recovery plugin is not enabled',
+    'View navigation': 'View navigation',
+    'Locate center topic': 'Locate center topic',
+    'Expand or collapse to level N': 'Expand / collapse to level N',
+    'Fullscreen mode': 'Fullscreen mode',
+    'Zoom presets': 'Select zoom percentage',
 };

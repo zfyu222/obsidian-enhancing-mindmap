@@ -77,7 +77,7 @@ export default class MindMapToolbar {
     if (this.buttons.exportImage) this.buttons.exportImage.disabled = !ready;
     // Keep compatibility refs for bottom status bar if callers access zoom buttons
     if (this.buttons.zoomOut) this.buttons.zoomOut.disabled = !ready || map.mindScale <= 20;
-    if (this.buttons.zoomIn) this.buttons.zoomIn.disabled = !ready || map.mindScale >= 300;
+    if (this.buttons.zoomIn) this.buttons.zoomIn.disabled = !ready || map.mindScale >= 400;
     if (this.buttons.reset) {
       this.buttons.reset.disabled = !ready;
       this.buttons.reset.textContent = `${Math.round(map.mindScale)}%`;
@@ -208,17 +208,17 @@ export default class MindMapToolbar {
     button('panel', t('Format'), t('Toggle mind map panel'), () => map.view?.panel?.toggle(), { labeled: true });
     sep();
 
-    // Group 5: Generate Image / Export
+    // Group 5: Generate Image / Export & Find/Replace
     button('exportImage', t('Export image'), t('Export map'), event => map.view?.showImageExportMenu(event), { labeled: true });
+    button('search', t('Find and replace in map'), `${t('Find and replace in map')} (⌘F / Ctrl+F)`, () => map.searchBar?.open(true), { labeled: true });
 
-    // Spacer -> Right-aligned utility controls (View History, Search, Shortcuts)
+    // Spacer -> Right-aligned utility controls (View History, Shortcuts)
     const spacer = document.createElement('div');
     spacer.className = 'mm-toolbar-spacer';
     this.element.appendChild(spacer);
 
     button('viewBack', t('Previous viewing position'), t('Previous viewing position'), () => map.viewHistory?.go(-1));
     button('viewForward', t('Next viewing position'), t('Next viewing position'), () => map.viewHistory?.go(1));
-    button('search', t('Find in map'), `${t('Find in map')} (Ctrl/Cmd+F)`, () => map.searchBar?.open(false));
     button('shortcuts', t('Keyboard shortcuts'), `${t('Keyboard shortcuts')} (?)`, () => map.shortcutsModal?.toggle());
 
     map.viewHistory = new ViewHistory(map);

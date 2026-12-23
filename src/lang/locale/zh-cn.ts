@@ -393,4 +393,11 @@ export default {
     'Export to XMind': '导出为 XMind (.xmind)',
     'XMind exported': '已导出 XMind 文件',
     'Export failed': '导出失败',
+    'Open version history': '打开版本历史',
+    'File recovery snapshots unavailable': '未启用文件恢复插件，无法打开快照列表',
+    'View navigation': '视图导航',
+    'Locate center topic': '定位到中心主题',
+    'Expand or collapse to level N': '展开 / 收缩主题到 N 级',
+    'Fullscreen mode': '全屏模式',
+    'Zoom presets': '选择缩放百分比',
 };

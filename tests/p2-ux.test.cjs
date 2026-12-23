@@ -148,3 +148,99 @@ test('xmind-export builds multi-sheet XMind content and valid ZIP archive with r
   const loaded = await JSZip.loadAsync(buf);
   assert.ok(loaded.file('content.json'));
 });
+
+test('MindMapView onPaneMenu deduplicates items, routes Open version history to snapshots, and onload registers Mod+F scope', () => {
+  const registered = [];
+  class FakeScope {
+    constructor(parent) { this.parent = parent; }
+    register(mods, key, handler) { registered.push({ mods, key, handler }); }
+  }
+  class FakeTextFileView {
+    onload() {}
+    registerEvent() {}
+    onPaneMenu(menu) {
+      // Simulate duplicate plugin items + Obsidian Sync version history
+      const add = title => menu.items.push({ title, callback: () => 'orig', onClick(fn) { this.callback = fn; return this; } });
+      add('收藏'); add('收藏');
+      add('打开版本历史'); add('打开版本历史');
+      add('重命名'); add('重命名');
+    }
+  }
+  const MindMapView = loadTs('src/MindMapView.ts', {
+    obsidian: { TextFileView: FakeTextFileView, Platform: {}, Menu: class {}, Notice: class {}, parseLinktext: () => ({}) },
+    './save-export': { saveExport: async () => '' },
+    './html-export': { standaloneHtml: () => '' },
+    './image-export': { imageSnapshot: () => ({}), imageFilename: () => '' },
+    './xmind-export': { exportXMindBlob: async () => ({}) },
+    './MindMapPanel': { default: class {} },
+    './search/navigation': { SearchNavigation: class {} },
+    './relations/model': loadTs('src/relations/model.ts'),
+    './grafts/model': loadTs('src/grafts/model.ts'),
+    './summary/markdown': loadTs('src/summary/markdown.ts', {
+      '../nodeStyles': loadTs('src/nodeStyles.ts'),
+      '../mindmap/node-icons': loadTs('src/mindmap/node-icons.ts'),
+      '../mindmap/node-note': loadTs('src/mindmap/node-note.ts'),
+      '../mindmap/raw-node': loadTs('src/mindmap/raw-node.ts')
+    }),
+    './mindmap/layout-config': loadTs('src/mindmap/layout-config.ts'),
+    './mindmap/theme-config': loadTs('src/mindmap/theme-config.ts'),
+    './boundaries/model': loadTs('src/boundaries/model.ts'),
+    './main': { default: class {} },
+    './constants': loadTs('src/constants.ts'),
+    './mindmap/mindmap': { default: class {} },
+    './mindmap/INode': { default: class {} },
+    './MindMapToolbar': { default: class {} },
+    './MindMapOutline': { default: class {} },
+    './mindmap/search-bar': { default: class {} },
+    './mindmap/shortcuts-modal': { default: class {} },
+    './mindmap/icon-panel': { default: class {} },
+    './mindmap/minimap': { default: class {} },
+    './PageTabs': { default: class {} },
+    './pages/model': loadTs('src/pages/model.ts'),
+    './pages/document': { PageDocument: class {} },
+    './pages/serialize': { treeMarkdown: () => '' },
+    './markmapLib/markmap-lib': { Transformer: class {} },
+    'randomcolor': () => '#3b82f6',
+    './lang/helpers': { t: k => k },
+    'dom-to-image': {},
+    './dom-to-image-more.js': {}
+  }).MindMapView;
+
+  let openedSnapshotPath = null;
+  let openedSearch = null;
+  const view = Object.create(MindMapView.prototype);
+  view.file = { path: 'Raw/test.md' };
+  view.plugin = { mindmapFileModes: {}, setMarkdownView() {} };
+  view.app = {
+    scope: new FakeScope(null),
+    workspace: { on() {} },
+    internalPlugins: { getPluginById: id => id === 'file-recovery' ? { instance: { openModal: p => { openedSnapshotPath = p; } } } : null }
+  };
+  view.mindmap = { root: {}, searchBar: { open(r) { openedSearch = r; } } };
+  view.outlineMode = false;
+
+  // 1. onload initializes a child Scope and registers Mod+F / Mod+H
+  view.onload();
+  assert.ok(view.scope instanceof FakeScope);
+  const modF = registered.find(r => r.mods.includes('Mod') && r.key === 'f');
+  assert.ok(modF, 'Mod+F must be registered on view Scope');
+  assert.equal(modF.handler({ preventDefault() {} }), false);
+  assert.equal(openedSearch, false);
+
+  // 2. onPaneMenu deduplicates items and redirects "打开版本历史" to snapshot modal
+  const menu = {
+    items: [],
+    addItem(fn) {
+      const it = { title: '', setTitle(t) { this.title = t; return this; }, setIcon() { return this; }, onClick(cb) { this.callback = cb; return this; } };
+      fn(it);
+      this.items.push(it);
+      return this;
+    }
+  };
+  view.onPaneMenu(menu, 'more-options');
+  const titles = menu.items.map(i => i.title);
+  assert.deepEqual(titles, ['收藏', '打开版本历史', '重命名', 'Open as markdown']);
+  const historyItem = menu.items.find(i => i.title === '打开版本历史');
+  historyItem.callback();
+  assert.equal(openedSnapshotPath, 'Raw/test.md');
+});

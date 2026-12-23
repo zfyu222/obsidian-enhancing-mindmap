@@ -343,47 +343,7 @@
 .mm-outline-mode-active .mm-page-controls button { touch-action: manipulation; }
 
 
-.mm-toolbar {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 6px;
-  padding: 8px;
-  overflow-x: auto;
-  background: var(--background-secondary);
-  border-bottom: 1px solid var(--background-modifier-border);
-}
-
-.mm-toolbar button {
-  flex: 0 0 auto;
-  min-height: 32px;
-  padding: 4px 10px;
-  white-space: nowrap;
-}
-
-.mm-toolbar button.mm-toolbar-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  padding: 0;
-  color: var(--text-normal, #444);
-}
-
-.mm-toolbar-icon svg {
-  flex: 0 0 auto;
-  pointer-events: none;
-}
-
-.mm-toolbar button[data-action="reset"] {
-  min-width: 56px;
-  font-variant-numeric: tabular-nums;
-}
-
-.mm-toolbar button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
+/* Legacy toolbar block removed; unified modern toolbar rules live below. */
 
 .mm-viewport {
   position: relative;
@@ -951,6 +911,7 @@
 
 /* Bottom bar: Page tabs left + Tencent-Docs status controls right */
 .mm-pages {
+  position: relative;
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 0 10px; height: 34px; flex: 0 0 auto;
   background: var(--background-primary);
@@ -974,7 +935,38 @@
 }
 .mm-status-btn:hover:not(:disabled), .mm-status-zoom-val:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
 .mm-status-zoom { display: inline-flex; align-items: center; gap: 1px; margin-left: 2px; }
-.mm-status-zoom-val { min-width: 42px; font-variant-numeric: tabular-nums; color: var(--text-normal); }
+.mm-status-zoom-val { min-width: 44px; font-variant-numeric: tabular-nums; color: var(--text-normal); }
+.mm-status-sep { width: 1px; height: 14px; margin: 0 4px; background: var(--background-modifier-border); flex: 0 0 1px; }
+.mm-status-btn-caret { width: auto; padding: 0 6px; gap: 2px; }
+.mm-status-caret { font-size: 10px; opacity: 0.75; }
+
+/* Tencent-Docs style Zoom Percentage Popover (50% - 400%) */
+.mm-zoom-popover {
+  position: absolute; right: 24px; bottom: 40px; z-index: 85;
+  width: 112px; padding: 6px 0;
+  background: var(--background-primary); color: var(--text-normal);
+  border: 1px solid var(--background-modifier-border); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  display: flex; flex-direction: column;
+}
+.mm-zoom-option {
+  width: 100%; height: 30px; padding: 0 12px; margin: 0; border: none; border-radius: 0;
+  background: transparent; color: var(--text-normal); font-size: 13px; text-align: center;
+  cursor: pointer; box-shadow: none; font-variant-numeric: tabular-nums;
+}
+.mm-zoom-option:hover { background: var(--background-modifier-hover); }
+.mm-zoom-option.is-active {
+  color: var(--interactive-accent); font-weight: 600;
+  background: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
+}
+.mm-zoom-divider { height: 1px; margin: 4px 10px; background: var(--background-modifier-border); }
+
+/* Fullscreen mode overlay */
+.mm-view.mm-fullscreen {
+  position: fixed !important; inset: 0 !important; z-index: 9999 !important;
+  width: 100vw !important; height: 100vh !important;
+  background: var(--background-primary);
+}
 
 /* Right Icon Panel (Tencent Docs style) */
 .mm-icon-section { margin-bottom: 14px; }

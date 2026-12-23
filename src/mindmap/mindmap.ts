@@ -508,7 +508,7 @@ export default class MindMap {
         const key = e.key.toLowerCase();
         const mod = e.ctrlKey || e.metaKey;
         const historyKey = mod && !e.altKey && (key === 'z' || (key === 'y' && !e.shiftKey));
-        const findKey = mod && !e.altKey && !e.shiftKey && (key === 'f' || key === 'h');
+        const findKey = mod && !e.altKey && !e.shiftKey && (key === 'f' || key === 'h' || e.code === 'KeyF' || e.code === 'KeyH');
         const globalMapKey = findKey ||
             (mod && !e.altKey && e.shiftKey && key === 'f') ||
             (mod && !e.altKey && !e.shiftKey && (key === '0' || key === '=' || key === '+' || key === '-' || key === '/' || e.code === 'Slash')) ||
@@ -529,7 +529,7 @@ export default class MindMap {
             e.preventDefault();
             e.stopPropagation();
             e.stopImmediatePropagation();
-            this.searchBar?.open(key === 'h');
+            this.searchBar?.open(key === 'h' || e.code === 'KeyH');
             return;
         }
         // Node editors share map history; unrelated text fields keep their own shortcuts.
@@ -544,6 +544,7 @@ export default class MindMap {
         if (key === 'escape' && this.formatBrushActive) { consume(); this.formatBrushActive = false; this.containerEL?.classList?.remove('mm-format-brush'); this.emit('toolbarChange'); return; }
         if (key === 'escape' && this.boundaries?.selected) { consume(); this.boundaries.cancel(); return; }
         if (!editing && (key === 'delete' || key === 'backspace') && this.boundaries?.selected) { consume(); this.boundaries.remove(); return; }
+        if (key === 'escape' && !editing && this.view?.isFullscreen) { consume(); this.view.setFullscreen(false); return; }
         if (key === 'escape' && !editing && this.focusedBranch) { consume(); this.exitFocusBranch(); return; }
         const relationHit=target?.closest?.('.mm-relation-hit');
         if(relationHit && (key==='enter'||key===' '))return; // The path's own keyboard handler selects the line.
@@ -3296,7 +3297,7 @@ export default class MindMap {
     }
 
     scale(num: number, pointer?: { clientX: number; clientY: number }) {
-        num = Math.max(20, Math.min(300, num));
+        num = Math.max(20, Math.min(400, num));
         if (pointer) {
             if (num === this.mindScale) return;
             const rect = this.appEl.getBoundingClientRect();

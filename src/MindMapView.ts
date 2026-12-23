@@ -923,15 +923,22 @@ export class MindMapView extends TextFileView implements HoverParent {
 
   onload() {
     super.onload();
+    const appAny: any = this.app;
+    const ScopeCtor = appAny?.scope?.constructor;
+    if (!(this as any).scope && typeof ScopeCtor === 'function') {
+      (this as any).scope = new ScopeCtor(appAny.scope);
+    }
     const scope = (this as any).scope;
-    scope?.register?.(['Mod'], 'f', () => {
+    scope?.register?.(['Mod'], 'f', (evt?: KeyboardEvent) => {
       if (this.mindmap?.root && !this.outlineMode) {
+        evt?.preventDefault?.();
         this.mindmap.searchBar?.open(false);
         return false;
       }
     });
-    scope?.register?.(['Mod'], 'h', () => {
+    scope?.register?.(['Mod'], 'h', (evt?: KeyboardEvent) => {
       if (this.mindmap?.root && !this.outlineMode) {
+        evt?.preventDefault?.();
         this.mindmap.searchBar?.open(true);
         return false;
       }
@@ -1101,10 +1108,90 @@ export class MindMapView extends TextFileView implements HoverParent {
   }
 
 
-  onMoreOptionsMenu(menu: Menu) {
-    // Add a menu item to force the board to markdown view
-    menu
-      .addItem((item) => {
+  openVersionSnapshots() {
+    const app: any = this.app;
+    const filePath = this.file?.path || '';
+    const recovery = app?.internalPlugins?.getPluginById?.('file-recovery')?.instance;
+    if (recovery) {
+      if (typeof recovery.openModal === 'function') {
+        recovery.openModal(filePath || undefined);
+        this.prefillSnapshotFilter(filePath);
+        return;
+      }
+      if (typeof recovery.showSnapshots === 'function') {
+        recovery.showSnapshots(filePath || undefined);
+        this.prefillSnapshotFilter(filePath);
+        return;
+      }
+    }
+    if (typeof app?.commands?.executeCommandById === 'function' && app.commands.executeCommandById('file-recovery:open')) {
+      this.prefillSnapshotFilter(filePath);
+      return;
+    }
+    new Notice(t('File recovery snapshots unavailable'));
+  }
+
+  private prefillSnapshotFilter(filePath: string) {
+    if (!filePath) return;
+    const doc = this.contentEl?.ownerDocument || (typeof document !== 'undefined' ? document : undefined);
+    if (!doc) return;
+    setTimeout(() => {
+      const input = doc.querySelector('.modal-container input[type="search"], .modal-container input[type="text"], .modal-container .search-input-container input') as HTMLInputElement | null;
+      if (input && !input.value) {
+        input.value = filePath;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }, 80);
+  }
+
+  private dedupeAndEnhancePaneMenu(menu: Menu) {
+    const items: any[] = (menu as any)?.items;
+    if (!Array.isArray(items)) return;
+    const seen = new Set<string>();
+    const filtered: any[] = [];
+    let hasVersionHistory = false;
+    for (const item of items) {
+      const isSep = !item || item.type === 'separator' || (!item.titleEl && !item.title && !item.callback);
+      if (isSep) {
+        if (filtered.length && !filtered[filtered.length - 1].__isSep) {
+          item.__isSep = true;
+          filtered.push(item);
+        }
+        continue;
+      }
+      const rawTitle = String(item.title ?? item.titleEl?.textContent ?? '').trim();
+      const key = rawTitle.toLowerCase();
+      if (key && seen.has(key)) {
+        item.dom?.remove?.();
+        continue;
+      }
+      if (key) seen.add(key);
+      if (rawTitle === '打开版本历史' || key === 'open version history' || key === 'view version history') {
+        hasVersionHistory = true;
+        if (typeof item.onClick === 'function') {
+          item.onClick(() => this.openVersionSnapshots());
+        } else {
+          item.callback = () => this.openVersionSnapshots();
+        }
+      }
+      filtered.push(item);
+    }
+    while (filtered.length && filtered[filtered.length - 1].__isSep) filtered.pop();
+    filtered.forEach(it => { if (it && '__isSep' in it) delete it.__isSep; });
+    items.length = 0;
+    items.push(...filtered);
+    if (!hasVersionHistory) {
+      menu.addItem(item => item
+        .setTitle(t('Open version history'))
+        .setIcon('history')
+        .onClick(() => this.openVersionSnapshots()));
+    }
+  }
+
+  onPaneMenu(menu: Menu, source: string) {
+    super.onPaneMenu(menu, source);
+    if (source === 'more-options' || source === 'tab-header') {
+      menu.addItem((item) => {
         item
           .setTitle(`${t("Open as markdown")}`)
           .setIcon("document")
@@ -1113,24 +1200,39 @@ export class MindMapView extends TextFileView implements HoverParent {
             this.plugin.setMarkdownView(this.leaf);
           });
       });
+      this.dedupeAndEnhancePaneMenu(menu);
+    }
+  }
 
-    // .addItem((item)=>{
-    //    item
-    //    .setTitle(`${t("Export to opml")}`)
-    //    .setIcon('image-file')
-    //    .onClick(()=>{
-    //       const targetFolder = this.plugin.app.fileManager.getNewFileParent(
-    //        this.plugin.app.workspace.getActiveFile()?.path || ""
-    //       );
-    //       if(targetFolder){
-    //         console.log(targetFolder,this.plugin.app.fileManager);
+  private fullscreenActive = false;
 
-    //       }
-    //    })
+  get isFullscreen(): boolean {
+    return this.fullscreenActive;
+  }
 
-    // })
+  toggleFullscreen() {
+    this.setFullscreen(!this.fullscreenActive);
+  }
 
-    super.onPaneMenu(menu,'more-options');
+  setFullscreen(active: boolean) {
+    if (this.fullscreenActive === active) return;
+    this.fullscreenActive = active;
+    this.contentEl?.classList?.toggle('mm-fullscreen', active);
+    const doc = this.contentEl?.ownerDocument;
+    if (active) {
+      try {
+        if (doc && !doc.fullscreenElement && typeof (this.contentEl as any)?.requestFullscreen === 'function') {
+          void (this.contentEl as any).requestFullscreen().catch(() => {});
+        }
+      } catch (_) {}
+    } else {
+      try {
+        if (doc?.fullscreenElement === this.contentEl && typeof doc.exitFullscreen === 'function') {
+          void doc.exitFullscreen().catch(() => {});
+        }
+      } catch (_) {}
+    }
+    this.mindmap?.emit?.('fullscreenChange', active);
   }
 
 }
