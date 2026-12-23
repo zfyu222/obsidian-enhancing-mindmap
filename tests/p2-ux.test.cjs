@@ -581,3 +581,114 @@ test('Node click reliably emits nodeSelectClick on mousedown->mouseup even if na
   map.appMouseUp({ type: 'mouseup', button: 0, clientX: 220, clientY: 150 });
   assert.equal(emitted.length, 1);
 });
+
+test('Right-side panels all have tooltip-free close buttons, and split-outline hides canvas & split buttons', () => {
+  const makeEl = (tag) => {
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      className: '',
+      hidden: false,
+      disabled: false,
+      textContent: '',
+      value: '',
+      title: '',
+      dataset: {},
+      children: [],
+      attrs: {},
+      listeners: {},
+      style: { setProperty() {} },
+      classList: {
+        set: new Set(),
+        add(...cs) { cs.forEach(c => this.set.add(c)); },
+        remove(...cs) { cs.forEach(c => this.set.delete(c)); },
+        toggle(c, on) { on ? this.set.add(c) : this.set.delete(c); },
+        contains(c) { return this.set.has(c); }
+      },
+      append(...nodes) { nodes.forEach(n => { if (n) this.children.push(n); }); },
+      appendChild(n) { this.children.push(n); return n; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return this.attrs[k] ?? null; },
+      removeAttribute(k) { delete this.attrs[k]; },
+      addEventListener(ev, fn) { (this.listeners[ev] ||= []).push(fn); },
+      removeEventListener() {},
+      click() { (this.listeners.click || []).forEach(fn => fn({ preventDefault() {}, stopPropagation() {} })); },
+      focus() {},
+      setSelectionRange() {}
+    };
+    return el;
+  };
+  const walk = (root, pred, out = []) => {
+    if (pred(root)) out.push(root);
+    for (const c of root.children || []) walk(c, pred, out);
+    return out;
+  };
+  const doc = {
+    createElement: makeEl,
+    addEventListener() {},
+    removeEventListener() {},
+    defaultView: { addEventListener() {}, removeEventListener() {}, requestAnimationFrame: fn => { fn(); return 1; }, cancelAnimationFrame() {} }
+  };
+  const parentHost = makeEl('div');
+  const host = makeEl('div');
+  host.ownerDocument = doc;
+  host.parentElement = parentHost;
+  host.clientWidth = 1200;
+
+  const Outline = loadTs('src/MindMapOutline.ts', {
+    obsidian: { Component: class {}, MarkdownRenderer: { renderMarkdown() {} }, Menu: class {}, Notice: class {}, Platform: { isMobile: false } },
+    './lang/helpers': { t: k => k },
+    './MindMapView': { MindMapView: class {} },
+    './mindmap/INode': { default: class {} },
+    './mindmap/mindmap': { default: class {} },
+    './mindmap/outline-drag': { outlineDropPlan: () => null },
+    './mindmap/outline-text': { outlineDraftValue: () => '', outlineInsertText: () => ({ value: '', cursor: 0 }) },
+    './mindmap/node-images': { createNodeImageFile: async () => '', nodeImageMarkdown: () => '', pickLocalImageFiles: async () => [] },
+    './mindmap/raw-node': { rawNodeBlocks: () => [] },
+    './mindmap/selection': { containsNode: () => false },
+    './pages/serialize': { treeMarkdown: () => '' }
+  }).default;
+
+  const map = {
+    root: null,
+    selectNode: null,
+    exec: { history: { canUndo: () => false, canRedo: () => false } },
+    on() {},
+    off() {},
+    emit() {},
+    refresh() {},
+    centerOnNode() {}
+  };
+  let closed = 0;
+  const outline = new Outline(map, { addChild: c => c }, host, () => { closed++; outline.setActive(false); });
+  outline.setActive(true);
+  const canvasBtn = walk(outline.element, e => e.dataset?.action === 'canvas')[0];
+  const splitBtn = walk(outline.element, e => e.dataset?.action === 'split')[0];
+  const closeBtn = walk(outline.element, e => String(e.className).includes('mm-outline-close'))[0];
+
+  assert.ok(canvasBtn && splitBtn && closeBtn);
+  assert.equal(closeBtn.getAttribute('aria-label'), null);
+  assert.equal(canvasBtn.hidden, false);
+  assert.equal(splitBtn.hidden, false);
+
+  // Enter split-outline: canvas and split buttons are hidden
+  outline.toggleSplit();
+  assert.equal(outline.splitMode, true);
+  assert.equal(canvasBtn.hidden, true);
+  assert.equal(splitBtn.hidden, true);
+
+  // Click close button: closes split-outline and resets splitMode
+  closeBtn.click();
+  assert.equal(closed, 1);
+  assert.equal(outline.splitMode, false);
+
+  // Icon panel close button also has no aria-label tooltip
+  const IconPanel = loadTs('src/mindmap/icon-panel.ts', {
+    './mindmap': { default: class {} },
+    '../lang/helpers': { t: k => k },
+    './node-icons': loadTs('src/mindmap/node-icons.ts')
+  }).default;
+  const iconPanel = new IconPanel(map, host);
+  const iconClose = walk(iconPanel.element, e => String(e.className).includes('mm-drawer-close'))[0];
+  assert.ok(iconClose);
+  assert.equal(iconClose.getAttribute('aria-label'), null);
+});

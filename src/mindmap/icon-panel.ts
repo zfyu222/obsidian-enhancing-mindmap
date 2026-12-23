@@ -34,8 +34,6 @@ export default class MindMapIconPanel {
     this.edgeToggle.type = 'button';
     this.edgeToggle.className = 'mm-panel-edge-toggle mm-icon-edge-toggle';
     this.edgeToggle.innerHTML = '<svg viewBox="0 0 10 14" width="8" height="12" aria-hidden="true"><path d="M2 1.5L8.5 7L2 12.5Z" fill="currentColor"/></svg>';
-    this.edgeToggle.title = t('Close');
-    this.edgeToggle.setAttribute('aria-label', t('Close'));
     this.edgeToggle.hidden = true;
     this.edgeToggle.addEventListener('mousedown', e => e.preventDefault());
     this.edgeToggle.addEventListener('click', () => this.hide());
@@ -49,7 +47,6 @@ export default class MindMapIconPanel {
     close.type = 'button';
     close.className = 'mm-drawer-close';
     close.textContent = '×';
-    close.setAttribute('aria-label', t('Close'));
     close.addEventListener('click', () => this.hide());
     header.append(title, close);
     this.element.appendChild(header);

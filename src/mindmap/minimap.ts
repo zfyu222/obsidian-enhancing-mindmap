@@ -35,7 +35,6 @@ export default class MindMapMinimap {
     close.type = 'button';
     close.className = 'mm-minimap-close';
     close.textContent = '×';
-    close.setAttribute('aria-label', t('Close'));
     close.addEventListener('click', () => this.setVisible(false));
     header.append(title, close);
 

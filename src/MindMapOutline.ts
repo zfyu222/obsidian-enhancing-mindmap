@@ -72,6 +72,8 @@ export default class MindMapOutline {
   private resizeStartX = 0;
   private resizeStartWidth = 360;
   private splitButton?: HTMLButtonElement;
+  private readonly canvasButton: HTMLButtonElement;
+  private readonly closeButton: HTMLButtonElement;
   private resizeHandle?: HTMLElement;
   private edgeToggle?: HTMLButtonElement;
   private readonly doc: Document;
@@ -132,7 +134,7 @@ export default class MindMapOutline {
     const mode = this.make('div', 'mm-outline-mode', header);
     const current = this.make('span', 'mm-outline-current-mode', mode);
     current.textContent = t('Outline view');
-    this.button(mode, 'canvas', 'Map canvas', showCanvas, 'Map canvas');
+    this.canvasButton = this.button(mode, 'canvas', 'Map canvas', showCanvas, 'Map canvas');
     if (!Platform.isMobile) {
       this.splitButton = this.button(mode, 'split', 'Split outline' as any, () => this.toggleSplit(), 'Split outline' as any);
     }
@@ -140,6 +142,12 @@ export default class MindMapOutline {
     const history = this.make('div', 'mm-outline-history', header);
     this.undoButton = this.button(history, 'undo', 'Undo', () => this.history(false));
     this.redoButton = this.button(history, 'redo', 'Redo', () => this.history(true));
+    this.closeButton = this.doc.createElement('button');
+    this.closeButton.type = 'button';
+    this.closeButton.className = 'mm-drawer-close mm-outline-close';
+    this.closeButton.textContent = '×';
+    this.closeButton.addEventListener('click', showCanvas);
+    history.appendChild(this.closeButton);
 
     this.breadcrumb = this.make('div', 'mm-outline-breadcrumb', this.element);
     const back = this.make('button', '', this.breadcrumb);
@@ -333,6 +341,8 @@ export default class MindMapOutline {
     this.host.parentElement?.classList.toggle('mm-outline-temp-hidden', splitOn && this.tempHidden);
     this.host.parentElement?.classList.toggle('mm-outline-split-collapsed', splitOn && !this.tempHidden && this.splitCollapsed);
     this.splitButton?.setAttribute('aria-pressed', String(this.splitMode));
+    if (this.canvasButton) this.canvasButton.hidden = this.splitMode;
+    if (this.splitButton) this.splitButton.hidden = this.splitMode;
     if (this.edgeToggle) {
       const showToggle = splitOn && !this.tempHidden;
       this.edgeToggle.hidden = !showToggle;
@@ -358,7 +368,10 @@ export default class MindMapOutline {
   }
 
   setActive(active: boolean) {
-    if (!active) this.cancelDrag();
+    if (!active) {
+      this.cancelDrag();
+      this.splitMode = false;
+    }
     this.active = active;
     this.tempHidden = false;
     this.splitCollapsed = false;
