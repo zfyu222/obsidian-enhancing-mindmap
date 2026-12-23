@@ -369,7 +369,7 @@ export default class MindMapOutline {
 
   private select(node: INode) {
     this.map.setSelectedNodes([node], node, false);
-    if (this.splitMode && node.isShow()) this.map.centerOnNode(node);
+    if (this.splitMode) this.map.centerOnNode(node, true);
     this.updateControls();
   }
 

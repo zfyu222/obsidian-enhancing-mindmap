@@ -389,4 +389,17 @@ test('Pointer-anchored scale, trackpad pinch float zoom, smoothCenterOnNode, and
   map.smoothCenterOnNode(fakeNode);
   assert.equal(map.containerEL.lastScrollTo.behavior, 'smooth');
   assert.ok(map.containerEL.lastScrollTo.left > 0 && map.containerEL.lastScrollTo.top > 0);
+
+  // 5. centerOnNode expands collapsed ancestors and accurately centers at zoomed scale (e.g. 150%)
+  let refreshed = false;
+  map.refresh = () => { refreshed = true; };
+  map.mindScale = 150;
+  const collapsedParent = { isExpand: false, parent: null, expand() { this.isExpand = true; } };
+  const deepNode = { parent: collapsedParent, getBox: () => ({ x: 1200, y: 800, width: 100, height: 40 }) };
+  map.centerOnNode(deepNode, true);
+  assert.equal(collapsedParent.isExpand, true);
+  assert.equal(refreshed, true);
+  // Center (1250, 820) * 1.5 - (500, 350) = (1375, 880)
+  assert.equal(map.containerEL.lastScrollTo.left, 1375);
+  assert.equal(map.containerEL.lastScrollTo.top, 880);
 });

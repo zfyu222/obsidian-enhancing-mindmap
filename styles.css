@@ -1794,6 +1794,12 @@ div.workspace-leaf-content[data-type="mindmap"] .livesync-status {
   cursor: col-resize !important;
   user-select: none !important;
 }
+.mm-outline-resizing .mm-floating-capsule,
+.mm-outline-resizing .mm-minimap,
+.mm-outline-resizing .mm-search-bar,
+.mm-outline-resizing .mm-outline-edge-toggle {
+  transition: none !important;
+}
 .mm-outline-edge-toggle {
   right: var(--mm-split-outline-width, 360px);
 }
@@ -1803,10 +1809,10 @@ div.workspace-leaf-content[data-type="mindmap"] .livesync-status {
 .mm-icon-edge-toggle {
   right: 284px;
 }
-.mm-outline-mode-active.mm-outline-split:not(.mm-outline-temp-hidden):not(.mm-outline-split-collapsed) .mm-floating-capsule,
-.mm-outline-mode-active.mm-outline-split:not(.mm-outline-temp-hidden):not(.mm-outline-split-collapsed) .mm-minimap,
-.mm-outline-mode-active.mm-outline-split:not(.mm-outline-temp-hidden):not(.mm-outline-split-collapsed) .mm-search-bar {
-  right: calc(var(--mm-split-outline-width, 360px) + 16px);
+.mm-outline-mode-active.mm-outline-split:not(.mm-outline-temp-hidden):not(.mm-outline-split-collapsed) > .mm-view-body > .mm-floating-capsule,
+.mm-outline-mode-active.mm-outline-split:not(.mm-outline-temp-hidden):not(.mm-outline-split-collapsed) > .mm-view-body > .mm-minimap,
+.mm-outline-mode-active.mm-outline-split:not(.mm-outline-temp-hidden):not(.mm-outline-split-collapsed) > .mm-view-body > .mm-search-bar {
+  right: calc(var(--mm-split-outline-width, 360px) + 16px) !important;
 }
 
 /* Panel inner controls & modern preset cards */

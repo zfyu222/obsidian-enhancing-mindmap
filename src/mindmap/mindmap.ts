@@ -3254,30 +3254,49 @@ export default class MindMap {
     }
 
 
-    centerOnNode(node: INode) {
-        if(node == null)
-        {//No node given as input argument
-            this.center();
-        } else {
-            //console.log("Center mindmap on node "+node.getId())
-            this._setMindScalePointer(node);
-            var oldScale = this.mindScale;
-            this.scale(100);
-
-            var w = this.containerEL.clientWidth;
-            var h = this.containerEL.clientHeight;
-            let pos_x = node.getPosition().x;
-            let pos_y = node.getPosition().y;
-            let dim_x = node.getDimensions().x;
-            let dim_y = node.getDimensions().y;
-            //this.containerEL.scrollTop = this.setting.canvasSize / 2 - h / 2 - 60 ;
-            //this.containerEL.scrollLeft = this.setting.canvasSize / 2 - w / 2 + 30 ;
-            this.containerEL.scrollTop  = pos_y - (h/2 - dim_y/2) + 90;
-            //this.containerEL.scrollLeft = pos_x - (w/2 - dim_x/2) + 40;
-            this.containerEL.scrollLeft = pos_x - (w/2 - dim_x/2) + 200;
-
-            this.scale(oldScale);
+    centerOnNode(node: INode, smooth = false) {
+        if (node == null) {
+            this.center(smooth);
+            return;
         }
+        if (!this.containerEL) return;
+        let cur = node.parent;
+        let expanded = false;
+        while (cur) {
+            if (!cur.isExpand) {
+                cur.expand();
+                expanded = true;
+            }
+            cur = cur.parent;
+        }
+        if (expanded) this.refresh();
+        const box = node.getBox();
+        const cx = box.x + box.width / 2;
+        const cy = box.y + box.height / 2;
+        const s = (this.mindScale || 100) / 100;
+        const vp = this.containerEL;
+        const w = vp.clientWidth || 800;
+        const h = vp.clientHeight || 600;
+        this.setScaleOrigin(0, 0);
+        this.scale(this.mindScale, undefined, { anchor: false });
+        const desiredLeft = cx * s - w / 2;
+        const desiredTop = cy * s - h / 2;
+        this.preserveZoomScrollExtent(desiredLeft + w, desiredTop + h);
+        const targetLeft = Math.max(0, desiredLeft);
+        const targetTop = Math.max(0, desiredTop);
+        if (smooth && typeof vp.scrollTo === 'function') {
+            vp.scrollTo({ left: targetLeft, top: targetTop, behavior: 'smooth' });
+        } else {
+            vp.scrollLeft = targetLeft;
+            vp.scrollTop = targetTop;
+        }
+        const rx = targetLeft - desiredLeft;
+        const ry = targetTop - desiredTop;
+        if (Math.abs(rx) > 0.25 || Math.abs(ry) > 0.25) {
+            this.zoomOffset = { x: rx, y: ry };
+            this.appEl.style.transform = `translate(${rx}px, ${ry}px) scale(${s})`;
+        }
+        this.emit('statusChange');
     }
 
 
