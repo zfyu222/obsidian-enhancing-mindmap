@@ -206,7 +206,7 @@ export default class MindMapToolbar {
       if (map.view?.panel?.openCanvasFlyout) map.view.panel.openCanvasFlyout('theme');
       else this.showThemeMenu(event);
     }, { labeled: true, caret: true });
-    button('panel', t('Format'), t('Toggle mind map panel'), () => map.view?.panel?.toggle(), { labeled: true });
+    button('panel', t('Format'), t('Toggle mind map panel'), () => map.view?.panel?.toggle('style'), { labeled: true });
     sep();
 
     // Group 5: Generate Image / Export, Fit & Find/Replace

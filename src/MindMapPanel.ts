@@ -1179,9 +1179,19 @@ export default class MindMapPanel {
             this.syncToggleVisual();
         }
     };
-    toggle() {
+    toggle(defaultTab?: 'style' | 'canvas') {
         const opening = this.element.hidden;
-        if (opening) this.map.iconPanel?.hide?.();
+        if (!opening && defaultTab && this.activeTab !== defaultTab) {
+            this.switchTab(defaultTab);
+            this.update();
+            return;
+        }
+        if (opening) {
+            this.map.iconPanel?.hide?.();
+            if (defaultTab) this.switchTab(defaultTab);
+        } else {
+            this.closeFlyout();
+        }
         this.element.hidden = !opening;
         this.autoOpened = false;
         this.openedByClick = false;
