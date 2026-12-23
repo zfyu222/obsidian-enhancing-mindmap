@@ -85,7 +85,9 @@ test('Layout computes non-overlapping positions for Org chart (down), Timeline, 
         getLevel() { let l = 0, p = this.parent; while (p) { l++; p = p.parent; } return l; },
         getBox() { return { ...this.box }; },
         getPosition() { return { x: this.box.x, y: this.box.y }; },
-        setPosition(x, y) { this.box.x = x; this.box.y = y; }
+        setPosition(x, y) { this.box.x = x; this.box.y = y; },
+        getChildren() { return this.children; },
+        refreshBox() {}
       };
       if (parent) parent.children.push(n);
       return n;
