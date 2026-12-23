@@ -124,9 +124,9 @@ export default class MindMapPanel {
 
         const tabs = this.doc.createElement('div');
         tabs.className = 'mm-segmented-tabs';
-        this.canvasTabBtn = this.makePanelTab(t('Tab canvas'), 'canvas');
         this.styleTabBtn = this.makePanelTab(t('Tab style'), 'style');
-        tabs.append(this.canvasTabBtn, this.styleTabBtn);
+        this.canvasTabBtn = this.makePanelTab(t('Tab canvas'), 'canvas');
+        tabs.append(this.styleTabBtn, this.canvasTabBtn);
         this.element.appendChild(tabs);
 
         const body = this.doc.createElement('div');
@@ -136,7 +136,7 @@ export default class MindMapPanel {
         this.canvasPane = this.doc.createElement('div');
         this.canvasPane.className = 'mm-panel-pane';
         this.canvasPane.hidden = true;
-        body.append(this.canvasPane, this.stylePane);
+        body.append(this.stylePane, this.canvasPane);
         this.element.appendChild(body);
 
         this.layoutControls(this.canvasPane);
@@ -277,56 +277,85 @@ export default class MindMapPanel {
     private structureSvg(direct: LayoutDirection): string {
         const map: Record<LayoutDirection, string> = {
             mindmap:
-                '<rect x="33" y="19" width="22" height="12" rx="3" fill="#64748b"/>' +
-                '<path d="M33 25 C25 25 25 11 19 11 M33 25 C25 25 25 25 19 25 M33 25 C25 25 25 39 19 39 M55 25 C63 25 63 11 69 11 M55 25 C63 25 63 25 69 25 M55 25 C63 25 63 39 69 39" fill="none" stroke="#94a3b8" stroke-width="1.6"/>' +
-                '<rect x="6" y="8" width="13" height="6" rx="2" fill="#cbd5e1"/><rect x="6" y="22" width="13" height="6" rx="2" fill="#cbd5e1"/><rect x="6" y="36" width="13" height="6" rx="2" fill="#cbd5e1"/>' +
-                '<rect x="69" y="8" width="13" height="6" rx="2" fill="#cbd5e1"/><rect x="69" y="22" width="13" height="6" rx="2" fill="#cbd5e1"/><rect x="69" y="36" width="13" height="6" rx="2" fill="#cbd5e1"/>',
+                '<path d="M44 36 C34 36 33 16 25 16 M44 36 C34 36 33 56 25 56 M76 36 C86 36 87 16 95 16 M76 36 C86 36 87 56 95 56" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>' +
+                '<rect x="44" y="26" width="32" height="20" rx="3.5" fill="#64748b"/>' +
+                '<rect x="8" y="10" width="18" height="11" rx="2.5" fill="#cbd5e1"/>' +
+                '<rect x="8" y="51" width="18" height="11" rx="2.5" fill="#cbd5e1"/>' +
+                '<rect x="94" y="10" width="18" height="11" rx="2.5" fill="#cbd5e1"/>' +
+                '<rect x="94" y="51" width="18" height="11" rx="2.5" fill="#cbd5e1"/>',
             right:
-                '<rect x="8" y="19" width="22" height="12" rx="3" fill="#64748b"/>' +
-                '<path d="M30 25 C38 25 38 11 45 11 M30 25 L45 25 M30 25 C38 25 38 39 45 39 M60 11 L68 11 M60 25 L68 25 M60 39 L68 39" fill="none" stroke="#94a3b8" stroke-width="1.6"/>' +
-                '<rect x="45" y="8" width="15" height="6" rx="2" fill="#cbd5e1"/><rect x="45" y="22" width="15" height="6" rx="2" fill="#cbd5e1"/><rect x="45" y="36" width="15" height="6" rx="2" fill="#cbd5e1"/>' +
-                '<rect x="68" y="8" width="12" height="6" rx="2" fill="#e2e8f0"/><rect x="68" y="22" width="12" height="6" rx="2" fill="#e2e8f0"/><rect x="68" y="36" width="12" height="6" rx="2" fill="#e2e8f0"/>',
+                '<path d="M40 36 C50 36 51 14 60 14 M40 36 L60 36 M40 36 C50 36 51 58 60 58 M80 14 H90 M80 36 H90 M80 58 H90" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>' +
+                '<rect x="10" y="26" width="30" height="20" rx="3.5" fill="#64748b"/>' +
+                '<rect x="60" y="8" width="21" height="11" rx="2.5" fill="#94a3b8"/>' +
+                '<rect x="60" y="30.5" width="21" height="11" rx="2.5" fill="#94a3b8"/>' +
+                '<rect x="60" y="53" width="21" height="11" rx="2.5" fill="#94a3b8"/>' +
+                '<rect x="90" y="9" width="20" height="9" rx="2" fill="#cbd5e1"/>' +
+                '<rect x="90" y="31.5" width="20" height="9" rx="2" fill="#cbd5e1"/>' +
+                '<rect x="90" y="54" width="20" height="9" rx="2" fill="#cbd5e1"/>',
             left:
-                '<rect x="58" y="19" width="22" height="12" rx="3" fill="#64748b"/>' +
-                '<path d="M58 25 C50 25 50 11 43 11 M58 25 L43 25 M58 25 C50 25 50 39 43 39 M28 11 L20 11 M28 25 L20 25 M28 39 L20 39" fill="none" stroke="#94a3b8" stroke-width="1.6"/>' +
-                '<rect x="28" y="8" width="15" height="6" rx="2" fill="#cbd5e1"/><rect x="28" y="22" width="15" height="6" rx="2" fill="#cbd5e1"/><rect x="28" y="36" width="15" height="6" rx="2" fill="#cbd5e1"/>' +
-                '<rect x="8" y="8" width="12" height="6" rx="2" fill="#e2e8f0"/><rect x="8" y="22" width="12" height="6" rx="2" fill="#e2e8f0"/><rect x="8" y="36" width="12" height="6" rx="2" fill="#e2e8f0"/>',
+                '<path d="M80 36 C70 36 69 14 60 14 M80 36 L60 36 M80 36 C70 36 69 58 60 58 M40 14 H30 M40 36 H30 M40 58 H30" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>' +
+                '<rect x="80" y="26" width="30" height="20" rx="3.5" fill="#64748b"/>' +
+                '<rect x="39" y="8" width="21" height="11" rx="2.5" fill="#94a3b8"/>' +
+                '<rect x="39" y="30.5" width="21" height="11" rx="2.5" fill="#94a3b8"/>' +
+                '<rect x="39" y="53" width="21" height="11" rx="2.5" fill="#94a3b8"/>' +
+                '<rect x="10" y="9" width="20" height="9" rx="2" fill="#cbd5e1"/>' +
+                '<rect x="10" y="31.5" width="20" height="9" rx="2" fill="#cbd5e1"/>' +
+                '<rect x="10" y="54" width="20" height="9" rx="2" fill="#cbd5e1"/>',
             clockwise:
-                '<rect x="33" y="19" width="22" height="12" rx="3" fill="#64748b"/>' +
-                '<path d="M44 10 A16 15 0 1 1 28 25" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="3 2"/>' +
-                '<rect x="64" y="10" width="15" height="6" rx="2" fill="#cbd5e1"/><rect x="64" y="34" width="15" height="6" rx="2" fill="#cbd5e1"/><rect x="9" y="34" width="15" height="6" rx="2" fill="#cbd5e1"/>',
+                '<path d="M60 12 A24 24 0 1 1 36 36" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 3" stroke-linecap="round"/>' +
+                '<path d="M31 32 L36 38 L42 32" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+                '<rect x="45" y="27" width="30" height="18" rx="3.5" fill="#64748b"/>' +
+                '<rect x="86" y="13" width="22" height="10" rx="2.5" fill="#cbd5e1"/>' +
+                '<rect x="86" y="49" width="22" height="10" rx="2.5" fill="#cbd5e1"/>' +
+                '<rect x="12" y="49" width="22" height="10" rx="2.5" fill="#cbd5e1"/>',
             down:
-                '<rect x="33" y="5" width="22" height="9" rx="2.5" fill="#64748b"/>' +
-                '<path d="M44 14 V21 M22 21 H66 M22 21 V26 M44 21 V26 M66 21 V26 M22 33 V38 M66 33 V38" fill="none" stroke="#94a3b8" stroke-width="1.6"/>' +
-                '<rect x="13" y="26" width="18" height="7" rx="2" fill="#cbd5e1"/><rect x="35" y="26" width="18" height="7" rx="2" fill="#cbd5e1"/><rect x="57" y="26" width="18" height="7" rx="2" fill="#cbd5e1"/>' +
-                '<rect x="15" y="38" width="14" height="5" rx="1.5" fill="#e2e8f0"/><rect x="59" y="38" width="14" height="5" rx="1.5" fill="#e2e8f0"/>',
+                '<path d="M60 22 V31 M28 31 H92 M28 31 V38 M60 31 V38 M92 31 V38 M28 49 V55 M92 49 V55" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>' +
+                '<rect x="44" y="8" width="32" height="14" rx="3" fill="#64748b"/>' +
+                '<rect x="15" y="38" width="26" height="11" rx="2.5" fill="#94a3b8"/>' +
+                '<rect x="47" y="38" width="26" height="11" rx="2.5" fill="#94a3b8"/>' +
+                '<rect x="79" y="38" width="26" height="11" rx="2.5" fill="#94a3b8"/>' +
+                '<rect x="17" y="55" width="22" height="9" rx="2" fill="#cbd5e1"/>' +
+                '<rect x="81" y="55" width="22" height="9" rx="2" fill="#cbd5e1"/>',
             timeline:
-                '<rect x="7" y="20" width="18" height="10" rx="2.5" fill="#64748b"/>' +
-                '<path d="M25 25 H81 M40 25 V14 M58 25 V36 M74 25 V14" fill="none" stroke="#94a3b8" stroke-width="1.7"/>' +
-                '<rect x="31" y="7" width="18" height="7" rx="2" fill="#cbd5e1"/><rect x="49" y="36" width="18" height="7" rx="2" fill="#cbd5e1"/><rect x="65" y="7" width="16" height="7" rx="2" fill="#cbd5e1"/>',
+                '<path d="M32 36 H110 M52 36 V22 M76 36 V50 M98 36 V22" fill="none" stroke="#94a3b8" stroke-width="2.2" stroke-linecap="round"/>' +
+                '<circle cx="52" cy="36" r="3.5" fill="#64748b"/><circle cx="76" cy="36" r="3.5" fill="#64748b"/><circle cx="98" cy="36" r="3.5" fill="#64748b"/>' +
+                '<rect x="8" y="27" width="26" height="18" rx="3" fill="#64748b"/>' +
+                '<rect x="39" y="10" width="26" height="11" rx="2.5" fill="#cbd5e1"/>' +
+                '<rect x="63" y="51" width="26" height="11" rx="2.5" fill="#cbd5e1"/>' +
+                '<rect x="85" y="10" width="25" height="11" rx="2.5" fill="#cbd5e1"/>',
             fishbone:
-                '<path d="M12 25 H66 M66 25 L79 18 V32 Z" fill="#64748b" stroke="#94a3b8" stroke-width="1.6" stroke-linejoin="round"/>' +
-                '<path d="M30 25 L20 11 M48 25 L38 11 M34 25 L24 39 M52 25 L42 39" fill="none" stroke="#94a3b8" stroke-width="1.6"/>' +
-                '<rect x="10" y="7" width="16" height="5" rx="1.5" fill="#cbd5e1"/><rect x="30" y="7" width="16" height="5" rx="1.5" fill="#cbd5e1"/>' +
-                '<rect x="14" y="38" width="16" height="5" rx="1.5" fill="#cbd5e1"/><rect x="34" y="38" width="16" height="5" rx="1.5" fill="#cbd5e1"/>'
+                '<path d="M12 36 H86 M86 36 L108 24 V48 Z" fill="#64748b" stroke="#64748b" stroke-width="2" stroke-linejoin="round"/>' +
+                '<path d="M36 36 L22 15 M62 36 L48 15 M44 36 L30 57 M70 36 L56 57" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>' +
+                '<rect x="10" y="9" width="22" height="9" rx="2" fill="#cbd5e1"/>' +
+                '<rect x="38" y="9" width="22" height="9" rx="2" fill="#cbd5e1"/>' +
+                '<rect x="16" y="55" width="22" height="9" rx="2" fill="#cbd5e1"/>' +
+                '<rect x="44" y="55" width="22" height="9" rx="2" fill="#cbd5e1"/>'
         };
-        return `<svg viewBox="0 0 88 50" width="88" height="50" aria-hidden="true">${map[direct]}</svg>`;
+        return `<svg viewBox="0 0 120 72" width="120" height="72" aria-hidden="true">${map[direct]}</svg>`;
     }
     private themeSvg(presetId: string): string {
         const def = THEME_PRESETS.find(d => d.id === presetId) || THEME_PRESETS[0];
         const c1 = def.palette[0];
         const c2 = def.palette[1] || c1;
         const c3 = def.palette[2] || c1;
+        const isDark = def.id === 'dark-neon';
+        const subText = isDark ? 'rgba(255,255,255,0.62)' : 'rgba(15,23,42,0.32)';
+        const leafBar = isDark ? 'rgba(255,255,255,0.38)' : 'rgba(15,23,42,0.22)';
         return (
             `<span class="mm-theme-preview" style="background:${def.previewBg}">` +
-            `<svg viewBox="0 0 88 46" width="88" height="46" aria-hidden="true">` +
-            `<path d="M35 23 C46 23 46 11 56 11" fill="none" stroke="${c1}" stroke-width="2" stroke-linecap="round"/>` +
-            `<path d="M35 23 C46 23 46 23 56 23" fill="none" stroke="${c2}" stroke-width="2" stroke-linecap="round"/>` +
-            `<path d="M35 23 C46 23 46 35 56 35" fill="none" stroke="${c3}" stroke-width="2" stroke-linecap="round"/>` +
-            `<rect x="9" y="16" width="26" height="14" rx="4.5" fill="${def.previewRoot}"/>` +
-            `<rect x="56" y="8" width="22" height="6" rx="3" fill="${c1}" opacity="0.88"/>` +
-            `<rect x="56" y="20" width="22" height="6" rx="3" fill="${c2}" opacity="0.88"/>` +
-            `<rect x="56" y="32" width="22" height="6" rx="3" fill="${c3}" opacity="0.88"/>` +
+            `<svg viewBox="0 0 120 72" width="120" height="72" aria-hidden="true">` +
+            `<path d="M44 36 C55 36 55 17 65 17 M44 36 L65 36 M44 36 C55 36 55 55 65 55" fill="none" stroke="${c1}" stroke-width="2" stroke-linecap="round"/>` +
+            `<path d="M44 36 C55 36 55 36 65 36" fill="none" stroke="${c2}" stroke-width="2" stroke-linecap="round"/>` +
+            `<path d="M44 36 C55 36 55 55 65 55" fill="none" stroke="${c3}" stroke-width="2" stroke-linecap="round"/>` +
+            `<path d="M89 17 H97 M89 36 H97 M89 55 H97" fill="none" stroke="${subText}" stroke-width="1.4" stroke-linecap="round"/>` +
+            `<rect x="10" y="26" width="34" height="20" rx="5" fill="${def.previewRoot}"/>` +
+            `<rect x="17" y="34.5" width="20" height="3.2" rx="1.6" fill="#ffffff" opacity="0.92"/>` +
+            `<rect x="65" y="11" width="24" height="12" rx="3.5" fill="${c1}" opacity="0.9"/>` +
+            `<rect x="65" y="30" width="24" height="12" rx="3.5" fill="${c2}" opacity="0.9"/>` +
+            `<rect x="65" y="49" width="24" height="12" rx="3.5" fill="${c3}" opacity="0.9"/>` +
+            `<rect x="97" y="15" width="14" height="4" rx="2" fill="${leafBar}"/>` +
+            `<rect x="97" y="34" width="14" height="4" rx="2" fill="${leafBar}"/>` +
+            `<rect x="97" y="53" width="14" height="4" rx="2" fill="${leafBar}"/>` +
             `</svg></span>`
         );
     }
@@ -417,6 +446,17 @@ export default class MindMapPanel {
         }
 
         this.hostEl.appendChild(flyout);
+        // Align flyout vertically to the clicked trigger (Structure aligns to Structure, Theme aligns to Theme)
+        const triggerEl = kind === 'structure' ? this.structureTrigger : this.themeTrigger;
+        const hostRect = this.hostEl.getBoundingClientRect?.();
+        const trigRect = triggerEl?.getBoundingClientRect?.();
+        if (hostRect && trigRect && hostRect.height > 0 && trigRect.height > 0) {
+            const desiredTop = trigRect.top - hostRect.top - 12;
+            const flyoutH = flyout.offsetHeight || 360;
+            const maxTop = Math.max(8, hostRect.height - flyoutH - 12);
+            const clampedTop = Math.max(8, Math.min(desiredTop, maxTop));
+            flyout.style.top = `${Math.round(clampedTop)}px`;
+        }
         this.flyoutEl = flyout;
         this.activeFlyout = kind;
         this.structureTrigger?.classList.toggle('is-open', kind === 'structure');

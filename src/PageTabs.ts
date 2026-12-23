@@ -161,33 +161,24 @@ export default class PageTabs {
     pop.className = 'mm-all-pages-popover';
     pop.setAttribute('role', 'menu');
 
-    const header = this.doc.createElement('div');
-    header.className = 'mm-all-pages-header';
-    const title = this.doc.createElement('span');
-    title.textContent = `${t('All canvases')} (${this.view.pages.length})`;
-    header.appendChild(title);
-    pop.appendChild(header);
-
     const list = this.doc.createElement('div');
     list.className = 'mm-all-pages-list';
     const active = this.view.activePageId;
-    this.view.pages.forEach((page, idx) => {
+    this.view.pages.forEach(page => {
+      const isActive = page.meta.id === active;
       const row = this.doc.createElement('button');
       row.type = 'button';
-      row.className = 'mm-all-pages-item' + (page.meta.id === active ? ' is-active' : '');
-      const indexBadge = this.doc.createElement('span');
-      indexBadge.className = 'mm-all-pages-idx';
-      indexBadge.textContent = String(idx + 1);
+      row.className = 'mm-all-pages-item' + (isActive ? ' is-active' : '');
+      const check = this.doc.createElement('span');
+      check.className = 'mm-all-pages-check';
+      check.setAttribute('aria-hidden', 'true');
+      check.innerHTML = isActive
+        ? '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 8.5 3.3 3.3L13 4.8"/></svg>'
+        : '';
       const nameEl = this.doc.createElement('span');
       nameEl.className = 'mm-all-pages-name';
       nameEl.textContent = page.meta.name;
-      row.append(indexBadge, nameEl);
-      if (page.meta.id === active) {
-        const check = this.doc.createElement('span');
-        check.className = 'mm-all-pages-check';
-        check.textContent = '✓';
-        row.appendChild(check);
-      }
+      row.append(check, nameEl);
       row.addEventListener('click', () => {
         this.closeAllPopover();
         this.view.setActivePage(page.meta.id);
@@ -200,16 +191,6 @@ export default class PageTabs {
       list.appendChild(row);
     });
     pop.appendChild(list);
-
-    const footer = this.doc.createElement('button');
-    footer.type = 'button';
-    footer.className = 'mm-all-pages-add';
-    footer.textContent = `+ ${t('New page')}`;
-    footer.addEventListener('click', () => {
-      this.closeAllPopover();
-      this.view.addPage();
-    });
-    pop.appendChild(footer);
 
     this.element.appendChild(pop);
     this.allPopover = pop;

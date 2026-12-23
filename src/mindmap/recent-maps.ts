@@ -129,7 +129,7 @@ export default class RecentMindMapsMenu {
     createBtn.addEventListener('click', () => {
       this.close();
       const folder = this.view.app?.fileManager?.getNewFileParent?.(this.view.file?.path || '');
-      if (folder) void this.view.plugin?.newMindMap?.(folder);
+      void this.view.plugin?.newMindMap?.(folder || undefined, true);
     });
     pop.appendChild(createBtn);
 

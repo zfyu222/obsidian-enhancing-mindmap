@@ -1291,7 +1291,7 @@ export default class MindMapPlugin extends Plugin {
     }
   }
 
-  async newMindMap(folder?: TFolder) {
+  async newMindMap(folder?: TFolder, newTab = false) {
     const targetFolder = folder
       ? folder
       : this.app.fileManager.getNewFileParent(
@@ -1306,12 +1306,18 @@ export default class MindMapPlugin extends Plugin {
       );
 
       await this.app.vault.modify(mindmap, basicFrontmatter);
-       setTimeout(async ()=>{
-          await this.app.workspace.getLeaf().setViewState({
-            type: mindmapViewType,
-            state: { file: mindmap.path },
-          });
-       },100);
+      const ws: any = this.app.workspace;
+      const targetLeaf = newTab
+        ? (typeof ws.getLeaf === 'function' ? ws.getLeaf('tab') : ws.getUnpinnedLeaf?.())
+        : ws.getLeaf();
+      setTimeout(async () => {
+        if (!targetLeaf) return;
+        await targetLeaf.setViewState({
+          type: mindmapViewType,
+          state: { file: mindmap.path },
+          active: true
+        });
+      }, 100);
     } catch (e) {
       console.error("Error creating mindmap board:", e);
     }
