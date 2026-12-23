@@ -352,7 +352,7 @@ export default {
     'Emoji work': '办公标记',
     'Emoji tech': '开发效率',
     'Emoji symbols': '图形符号',
-    'Theme default': '经典默认',
+    'Theme default': '多彩经典',
     'Theme business blue': '商务蓝',
     'Theme fresh green': '清新绿',
     'Theme morandi': '莫兰迪',

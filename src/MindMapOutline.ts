@@ -65,6 +65,7 @@ export default class MindMapOutline {
   private fulltextActive = false;
   private fulltextOriginal = '';
   splitMode = false;
+  private tempHidden = false;
   private splitButton?: HTMLButtonElement;
   private readonly doc: Document;
   private readonly win: Window;
@@ -223,8 +224,22 @@ export default class MindMapOutline {
     return button;
   }
 
+  get isSplitActive(): boolean {
+    return this.active && this.splitMode;
+  }
+
+  setTemporarilyHidden(hidden: boolean) {
+    if (this.tempHidden === hidden) return;
+    this.tempHidden = hidden;
+    this.element.hidden = hidden || !this.active;
+    this.host.parentElement?.classList.toggle('mm-outline-temp-hidden', hidden && this.active && this.splitMode);
+    if (!hidden && this.active) this.render();
+  }
+
   toggleSplit() {
     this.splitMode = !this.splitMode;
+    this.tempHidden = false;
+    this.host.parentElement?.classList.remove('mm-outline-temp-hidden');
     this.host.parentElement?.classList.toggle('mm-outline-split', this.active && this.splitMode);
     this.splitButton?.setAttribute('aria-pressed', String(this.splitMode));
     if (this.splitMode) {
@@ -237,7 +252,9 @@ export default class MindMapOutline {
   setActive(active: boolean) {
     if (!active) this.cancelDrag();
     this.active = active;
+    this.tempHidden = false;
     this.element.hidden = !active;
+    this.host.parentElement?.classList.remove('mm-outline-temp-hidden');
     this.host.parentElement?.classList.toggle('mm-outline-mode-active', active);
     this.host.parentElement?.classList.toggle('mm-outline-split', active && this.splitMode);
     this.splitButton?.setAttribute('aria-pressed', String(this.splitMode));

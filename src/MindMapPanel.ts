@@ -1147,7 +1147,7 @@ export default class MindMapPanel {
         this.map.emit?.('panelVisibilityChange', !collapsed);
     }
     private handleNodeSelectClick = () => {
-        if (this.mobile || this.pending || this.map.isComposing) return;
+        if (this.mobile || this.pending || this.map.isComposing || this.map.view?.outline?.isSplitActive) return;
         this.switchTab('style');
         if (this.element.hidden) {
             this.map.iconPanel?.hide?.();
@@ -1163,6 +1163,7 @@ export default class MindMapPanel {
         const state = event && typeof event === 'object' && 'detail' in event ? event.detail : event;
         const editing = !!state?.editing || !!this.map.editNode?.data.isEdit;
         if (editing) {
+            if (this.map.view?.outline?.isSplitActive) return;
             this.switchTab('style');
             if (this.element.hidden) {
                 this.map.iconPanel?.hide?.();

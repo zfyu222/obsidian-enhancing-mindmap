@@ -375,7 +375,7 @@ export default {
     'Emoji work': 'Work',
     'Emoji tech': 'Tech',
     'Emoji symbols': 'Symbols',
-    'Theme default': 'Default',
+    'Theme default': 'Classic Colorful',
     'Theme business blue': 'Business Blue',
     'Theme fresh green': 'Fresh Green',
     'Theme morandi': 'Morandi',

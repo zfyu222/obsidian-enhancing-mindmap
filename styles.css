@@ -198,12 +198,15 @@ div.workspace-leaf-content[data-type="mindmap"] .livesync-status {
   ));
 }
 
-.mm-outline-mode-active > .mm-toolbar,
-.mm-outline-mode-active > .mm-view-body > .mm-side-panel,
-.mm-outline-mode-active > .mm-view-body > .mm-icon-panel,
-.mm-outline-mode-active > .mm-view-body > .mm-panel-edge-toggle,
+.mm-outline-mode-active:not(.mm-outline-split) > .mm-toolbar,
+.mm-outline-mode-active:not(.mm-outline-split) > .mm-view-body > .mm-side-panel,
+.mm-outline-mode-active:not(.mm-outline-split) > .mm-view-body > .mm-icon-panel,
+.mm-outline-mode-active:not(.mm-outline-split) > .mm-view-body > .mm-panel-edge-toggle,
 .mm-outline-mode-active:not(.mm-outline-split) > .mm-view-body > .mm-floating-capsule,
 .mm-outline-mode-active:not(.mm-outline-split) > .mm-view-body > .mm-minimap {
+  display: none;
+}
+.mm-outline-mode-active.mm-outline-split.mm-outline-temp-hidden > .mm-view-body > .mm-outline {
   display: none;
 }
 
