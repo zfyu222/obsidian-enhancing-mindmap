@@ -1,4 +1,4 @@
-import { Component, MarkdownRenderer, Menu, Notice } from 'obsidian';
+import { Component, MarkdownRenderer, Menu, Notice, Platform } from 'obsidian';
 import type { MindMapView } from './MindMapView';
 import type MindMap from './mindmap/mindmap';
 import type INode from './mindmap/INode';
@@ -40,7 +40,8 @@ const icons = {
   edit: '<path d="m15 5 4 4M4 20l5-1L21 7a2 2 0 0 0-4-4L5 15l-1 5Z"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   fold: '<path d="m9 5 7 7-7 7"/>',
-  fulltext: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>'
+  fulltext: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
+  split: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 4v16"/>'
 };
 
 const draftLabels: Record<DraftAction, Label> = {
@@ -63,6 +64,8 @@ export default class MindMapOutline {
   private draft?: { node: INode; action: DraftAction; importingImages?: boolean };
   private fulltextActive = false;
   private fulltextOriginal = '';
+  splitMode = false;
+  private splitButton?: HTMLButtonElement;
   private readonly doc: Document;
   private readonly win: Window;
   private readonly renderer: Component;
@@ -102,6 +105,9 @@ export default class MindMapOutline {
     const current = this.make('span', 'mm-outline-current-mode', mode);
     current.textContent = t('Outline view');
     this.button(mode, 'canvas', 'Map canvas', showCanvas, 'Map canvas');
+    if (!Platform.isMobile) {
+      this.splitButton = this.button(mode, 'split', 'Split outline' as any, () => this.toggleSplit(), 'Split outline' as any);
+    }
     this.fulltextButton = this.button(mode, 'fulltext', 'Full text edit', () => this.toggleFullText(), 'Full text edit');
     const history = this.make('div', 'mm-outline-history', header);
     this.undoButton = this.button(history, 'undo', 'Undo', () => this.history(false));
@@ -217,11 +223,24 @@ export default class MindMapOutline {
     return button;
   }
 
+  toggleSplit() {
+    this.splitMode = !this.splitMode;
+    this.host.parentElement?.classList.toggle('mm-outline-split', this.active && this.splitMode);
+    this.splitButton?.setAttribute('aria-pressed', String(this.splitMode));
+    if (this.splitMode) {
+      this.map.refresh();
+      const cur = this.map.selectNode;
+      if (cur?.isShow()) this.map.centerOnNode(cur);
+    }
+  }
+
   setActive(active: boolean) {
     if (!active) this.cancelDrag();
     this.active = active;
     this.element.hidden = !active;
     this.host.parentElement?.classList.toggle('mm-outline-mode-active', active);
+    this.host.parentElement?.classList.toggle('mm-outline-split', active && this.splitMode);
+    this.splitButton?.setAttribute('aria-pressed', String(this.splitMode));
     if (active) this.render();
   }
 
@@ -239,6 +258,7 @@ export default class MindMapOutline {
 
   private select(node: INode) {
     this.map.setSelectedNodes([node], node, false);
+    if (this.splitMode && node.isShow()) this.map.centerOnNode(node);
     this.updateControls();
   }
 

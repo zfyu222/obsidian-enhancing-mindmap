@@ -1123,6 +1123,61 @@
 /* Adjust search bar offset for 272px drawer */
 .mm-view-body:has(.mm-side-panel:not([hidden])) .mm-search-bar,
 .mm-view-body:has(.mm-icon-panel:not([hidden])) .mm-search-bar { right: 290px; }
+
+/* P2: Collapsible bottom-right Minimap */
+.mm-minimap {
+  position: absolute; right: 16px; bottom: 14px; z-index: 62;
+  background: var(--background-secondary); color: var(--text-normal);
+  border: 1px solid var(--background-modifier-border); border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16); overflow: hidden;
+  user-select: none;
+}
+.mm-minimap[hidden] { display: none; }
+.mm-view-body:has(.mm-side-panel:not([hidden])) .mm-minimap,
+.mm-view-body:has(.mm-icon-panel:not([hidden])) .mm-minimap { right: 288px; }
+.mm-minimap-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 4px 8px; font-size: 11px; font-weight: 600; color: var(--text-muted);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.mm-minimap-close {
+  width: 18px; height: 18px; padding: 0; margin: 0; border: none; border-radius: 4px;
+  background: transparent; color: var(--text-muted); font-size: 14px; line-height: 1; cursor: pointer; box-shadow: none;
+}
+.mm-minimap-close:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.mm-minimap-svg { display: block; cursor: crosshair; background: var(--background-primary); }
+.mm-minimap-viewport {
+  fill: rgba(37, 99, 235, 0.14); stroke: #2563eb; stroke-width: 1.5; rx: 2;
+}
+.mm-status-btn[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--interactive-accent) 16%, transparent);
+  color: var(--interactive-accent);
+}
+
+/* P2: Upgraded Drag Preview & Drop Zone Highlights */
+.mm-drag-preview { pointer-events: none; }
+.mm-drag-preview-curve {
+  fill: none; stroke: var(--interactive-accent, #2563eb); stroke-width: 2.2; stroke-dasharray: 5 4;
+}
+.mm-drag-insert-line {
+  stroke: var(--interactive-accent, #2563eb); stroke-width: 3; stroke-linecap: round;
+}
+.mm-node.mm-drop-child {
+  outline: 2px solid var(--interactive-accent, #2563eb); outline-offset: 2px;
+  background: color-mix(in srgb, var(--interactive-accent, #2563eb) 10%, transparent);
+}
+.mm-node.mm-drop-top { box-shadow: 0 -3px 0 0 var(--interactive-accent, #2563eb); }
+.mm-node.mm-drop-down { box-shadow: 0 3px 0 0 var(--interactive-accent, #2563eb); }
+
+/* P2: Desktop Split-Pane Outline (Left Outline + Right Live MindMap) */
+.mm-outline-mode-active.mm-outline-split > .mm-toolbar { display: flex; }
+.mm-outline-mode-active.mm-outline-split > .mm-view-body > .mm-viewport {
+  position: relative; visibility: visible; pointer-events: auto; flex: 1 1 0;
+}
+.mm-outline-mode-active.mm-outline-split > .mm-view-body > .mm-outline {
+  position: relative; inset: auto; flex: 0 0 340px; width: 340px;
+  border-right: 1px solid var(--background-modifier-border); z-index: 40;
+}
 .mm-side-panel h3 { margin: 0 0 20px; font-size: 16px; }
 .mm-side-panel h4 { margin: 0 0 8px; font-size: 14px; }
 .mm-side-panel select, .mm-side-panel button { width: 100%; margin: 0 0 12px; }

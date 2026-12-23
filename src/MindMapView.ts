@@ -1,6 +1,7 @@
 import { saveExport } from './save-export';
 import { standaloneHtml } from './html-export';
 import { imageSnapshot, imageFilename } from './image-export';
+import { exportXMindBlob } from './xmind-export';
 import MindMapPanel from './MindMapPanel';
 import { SearchNavigation } from './search/navigation';
 import { extractRelations, relationsMarkdown } from './relations/model';
@@ -31,6 +32,7 @@ import MindMapOutline from './MindMapOutline';
 import MindMapSearchBar from './mindmap/search-bar';
 import ShortcutsModal from './mindmap/shortcuts-modal';
 import MindMapIconPanel from './mindmap/icon-panel';
+import MindMapMinimap from './mindmap/minimap';
 import PageTabs from './PageTabs';
 import { composePage } from './pages/model';
 import { PageDocument, PageState } from './pages/document';
@@ -145,11 +147,82 @@ export class MindMapView extends TextFileView implements HoverParent {
         .onClick(() => { void this.exportImage(format, scale); })));
     });
     menu.addItem(item => item.setTitle(t('Export to html')).onClick(() => { void this.exportToHtml(); }));
+    menu.addItem(item => item.setTitle(t('Export to SVG')).onClick(() => { void this.exportImage('svg', 1); }));
+    menu.addItem(item => item.setTitle(t('Export to PDF')).onClick(() => { void this.exportToPdf(); }));
+    menu.addItem(item => item.setTitle(t('Export to XMind')).onClick(() => { void this.exportToXmind(); }));
     menu.showAtMouseEvent(event);
   }
 
   exportToPng(scale: number) { return this.exportImage('png', scale); }
   exportToJpeg(scale: number) { return this.exportImage('jpeg', scale); }
+
+  async exportToXmind() {
+    const map = this.mindmap;
+    if (!map?.root || this.exportingImage) return;
+    this.exportingImage = true;
+    try {
+      this.commitDraft();
+      this.captureActivePage();
+      const sheets = this.pages.map(page => {
+        const isActive = page.meta.id === this.activePageId;
+        const root = isActive ? map.root : this.pageData(page);
+        return {
+          id: page.meta.id,
+          title: page.meta.name || 'Canvas',
+          root,
+          relations: isActive ? map.relations?.snapshot() : page.relations.entries,
+          boundaries: isActive ? map.boundaries?.snapshot() : page.boundaries?.entries,
+        };
+      });
+      const blob = await exportXMindBlob(sheets);
+      const sourcePath = this.file?.path || map.path || 'mindmap.md';
+      const filename = imageFilename(sourcePath, '', 'xmind');
+      const saved = await saveExport(this.app, filename, 'xmind', blob);
+      if (saved) new Notice(`${t('XMind exported')}: ${saved}`);
+    } catch (error) {
+      console.error('XMind export failed', error);
+      new Notice(`${t('Export failed')}: ${error instanceof Error ? error.message : error}`);
+    } finally {
+      this.exportingImage = false;
+    }
+  }
+
+  async exportToPdf() {
+    const map = this.mindmap;
+    if (!map?.root || this.exportingImage) return;
+    this.exportingImage = true;
+    let snapshot: ReturnType<typeof imageSnapshot> | undefined;
+    try {
+      map.finishEditingForHistory();
+      snapshot = imageSnapshot(map);
+      await snapshot.ready();
+      const options = { scale: 2, quality: 1, bgcolor: snapshot.background,
+        filter: (node: Node) => node.nodeType !== 1 || node.ownerDocument!.defaultView!.getComputedStyle(node as Element).display !== 'none' };
+      const dataUrl = await domtoimage.toPng(snapshot.element, options);
+      snapshot.remove();
+      snapshot = undefined;
+      const doc = this.contentEl.ownerDocument;
+      const iframe = doc.createElement('iframe');
+      iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+      doc.body.appendChild(iframe);
+      const idoc = iframe.contentDocument!;
+      idoc.open();
+      idoc.write(`<!doctype html><html><head><style>@page{size:landscape;margin:10mm}body{margin:0;display:flex;align-items:center;justify-content:center;background:${snapshot?.background || '#fff'}}img{max-width:100%;max-height:100vh;object-fit:contain}</style></head><body><img src="${dataUrl}"></body></html>`);
+      idoc.close();
+      const win = iframe.contentWindow!;
+      setTimeout(() => {
+        win.focus();
+        win.print();
+        setTimeout(() => iframe.remove(), 2000);
+      }, 150);
+    } catch (error) {
+      console.error('PDF export failed', error);
+      new Notice(`${t('Export failed')}: ${error instanceof Error ? error.message : error}`);
+    } finally {
+      snapshot?.remove();
+      this.exportingImage = false;
+    }
+  }
 
   async copyImageToClipboard(scale = 2, selectionOnly = false) {
     const map = this.mindmap;
@@ -186,7 +259,7 @@ export class MindMapView extends TextFileView implements HoverParent {
     }
   }
 
-  async exportImage(format: 'png' | 'jpeg' | 'html', scale: number, selectionOnly = false) {
+  async exportImage(format: 'png' | 'jpeg' | 'html' | 'svg', scale: number, selectionOnly = false) {
     const map = this.mindmap;
     if (!map?.root || this.exportingImage) return;
     this.exportingImage = true;
@@ -199,7 +272,7 @@ export class MindMapView extends TextFileView implements HoverParent {
       const selectedNodes = selectionOnly ? map.getSelectedNodes() : undefined;
       snapshot = imageSnapshot(map, selectedNodes?.length ? { nodes: selectedNodes } : undefined);
       // Bound canvas memory; a failed export must leave the original graph usable.
-      if (format !== 'html' && (snapshot.width * scale > 32767 || snapshot.height * scale > 32767 ||
+      if (format !== 'html' && format !== 'svg' && (snapshot.width * scale > 32767 || snapshot.height * scale > 32767 ||
           snapshot.width * snapshot.height * scale * scale > 64000000)) {
         throw new Error(t('Image too large; use a lower resolution or fold branches'));
       }
@@ -215,12 +288,24 @@ export class MindMapView extends TextFileView implements HoverParent {
           });
         } } as unknown as Parameters<typeof domtoimage.toSvg>[1]);
         if (!html) throw new Error('HTML export did not produce a document');
+      } else if (format === 'svg') {
+        dataUrl = await domtoimage.toSvg(snapshot.element, { ...options, width: snapshot.width, height: snapshot.height });
       } else {
         dataUrl = await (format === 'png' ? domtoimage.toPng(snapshot.element, options) : domtoimage.toJpeg(snapshot.element, options));
       }
       snapshot.remove();
       snapshot = undefined;
-      const data = format === 'html' ? new Blob([html], { type: 'text/html;charset=utf-8' }) : this.dataURLtoBlob(dataUrl);
+      let data: Blob;
+      if (format === 'html') {
+        data = new Blob([html], { type: 'text/html;charset=utf-8' });
+      } else if (format === 'svg') {
+        const svgMarkup = dataUrl.startsWith('data:image/svg+xml;charset=utf-8,')
+          ? decodeURIComponent(dataUrl.slice('data:image/svg+xml;charset=utf-8,'.length))
+          : dataUrl;
+        data = new Blob([svgMarkup], { type: 'image/svg+xml;charset=utf-8' });
+      } else {
+        data = this.dataURLtoBlob(dataUrl);
+      }
       const path = await saveExport(this.app, filename, format, data);
       if (!path) return;
       new Notice(`${t(format === 'html' ? 'HTML exported' : 'Image exported')}: ${path}`);
@@ -638,6 +723,7 @@ export class MindMapView extends TextFileView implements HoverParent {
       settings.open(); settings.openTabById(this.plugin.manifest.id);
     }, Platform.isMobile);
     this.mindmap.iconPanel = new MindMapIconPanel(this.mindmap, body);
+    this.mindmap.minimap = new MindMapMinimap(this.mindmap, body);
     this.mindmap.searchBar = new MindMapSearchBar(this.mindmap, body);
     this.mindmap.shortcutsModal = new ShortcutsModal(body, () => this.mindmap?.focusAfterHistory());
     const focusBar = document.createElement('div');

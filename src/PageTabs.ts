@@ -16,6 +16,7 @@ export default class PageTabs {
   private zoomResetBtn: HTMLButtonElement | null = null;
   private zoomOutBtn: HTMLButtonElement | null = null;
   private zoomInBtn: HTMLButtonElement | null = null;
+  private minimapBtn: HTMLButtonElement | null = null;
   private renaming = '';
 
   constructor(private view: MindMapView, host: HTMLElement, after?: HTMLElement | null) {
@@ -39,6 +40,7 @@ export default class PageTabs {
     map.on('toolbarChange', this.updateStatus);
     map.on('mindMapChange', this.updateStatus);
     map.on('statusChange', this.updateStatus);
+    map.on('minimapVisibilityChange', this.updateStatus);
   }
 
   render() {
@@ -163,6 +165,13 @@ export default class PageTabs {
       () => this.view.mindmap?.fitToViewport()
     );
 
+    // Minimap toggle
+    this.minimapBtn = statusBtn(
+      '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="12" y="11" width="6" height="6" rx="1"/></svg>',
+      t('Minimap'),
+      () => this.view.mindmap?.minimap?.toggle()
+    );
+
     // Zoom controls: − 100% +
     const zoomGroup = document.createElement('div');
     zoomGroup.className = 'mm-status-zoom';
@@ -217,6 +226,7 @@ export default class PageTabs {
     if (this.zoomResetBtn) this.zoomResetBtn.textContent = `${Math.round(map.mindScale || 100)}%`;
     if (this.zoomOutBtn) this.zoomOutBtn.disabled = map.mindScale <= 20;
     if (this.zoomInBtn) this.zoomInBtn.disabled = map.mindScale >= 300;
+    if (this.minimapBtn) this.minimapBtn.setAttribute('aria-pressed', String(!!map.minimap?.isOpen));
   };
 
   private showLevelMenu(event: MouseEvent) {
@@ -283,6 +293,7 @@ export default class PageTabs {
       map.off('toolbarChange', this.updateStatus);
       map.off('mindMapChange', this.updateStatus);
       map.off('statusChange', this.updateStatus);
+      map.off('minimapVisibilityChange', this.updateStatus);
     }
     this.element.remove();
   }

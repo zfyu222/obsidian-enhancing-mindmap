@@ -15,6 +15,7 @@ import NodeNotePopover, { NotePopoverMode } from './NodeNotePopover'
 import MindMapSearchBar from './search-bar'
 import ShortcutsModal from './shortcuts-modal'
 import MindMapIconPanel from './icon-panel'
+import MindMapMinimap from './minimap'
 import { normalizeNodeNote } from './node-note'
 import { styleClipboard } from './style-clipboard';
 import Layout from './Layout'
@@ -125,6 +126,11 @@ export default class MindMap {
     searchBar?: MindMapSearchBar;
     shortcutsModal?: ShortcutsModal;
     iconPanel?: MindMapIconPanel;
+    minimap?: MindMapMinimap;
+    private _dragPreviewSvg?: SVGGElement;
+    private _dragTargetNode?: INode;
+    private _dragAutoScrollRaf?: number;
+    private _dragAutoScrollVel = { x: 0, y: 0 };
     pageTheme?: PageThemeConfig;
     themePreserved = '';
     focusedBranch: INode | null = null;
@@ -533,6 +539,7 @@ export default class MindMap {
             e.stopPropagation();
             e.stopImmediatePropagation();
         };
+        if (key === 'escape' && this.drag) { consume(); this.clearDragVisuals(); this.drag = false; this._dragNodes = []; return; }
         if (key === 'escape' && this.grafts?.pending) { consume(); this.grafts.cancel(); return; }
         if (key === 'escape' && this.formatBrushActive) { consume(); this.formatBrushActive = false; this.containerEL?.classList?.remove('mm-format-brush'); this.emit('toolbarChange'); return; }
         if (key === 'escape' && this.boundaries?.selected) { consume(); this.boundaries.cancel(); return; }
@@ -1905,9 +1912,93 @@ export default class MindMap {
         if (evt.dataTransfer) evt.dataTransfer.effectAllowed = 'copyMove';
     }
 
+    clearDragVisuals() {
+        if (this._dragTargetNode) {
+            this._dragTargetNode.containEl?.classList?.remove('mm-drop-child', 'mm-drop-top', 'mm-drop-down');
+            this._dragTargetNode = undefined;
+        }
+        this._dragPreviewSvg?.remove();
+        this._dragPreviewSvg = undefined;
+        this._dragAutoScrollVel = { x: 0, y: 0 };
+        if (this._dragAutoScrollRaf !== undefined) {
+            cancelAnimationFrame(this._dragAutoScrollRaf);
+            this._dragAutoScrollRaf = undefined;
+        }
+    }
+
+    private updateDragAutoScroll(clientX: number, clientY: number) {
+        if (!this.containerEL?.getBoundingClientRect) return;
+        const rect = this.containerEL.getBoundingClientRect();
+        const edge = 56;
+        const maxSpeed = 14;
+        let vx = 0, vy = 0;
+        if (clientX < rect.left + edge) vx = -Math.ceil(((rect.left + edge - clientX) / edge) * maxSpeed);
+        else if (clientX > rect.right - edge) vx = Math.ceil(((clientX - (rect.right - edge)) / edge) * maxSpeed);
+        if (clientY < rect.top + edge) vy = -Math.ceil(((rect.top + edge - clientY) / edge) * maxSpeed);
+        else if (clientY > rect.bottom - edge) vy = Math.ceil(((clientY - (rect.bottom - edge)) / edge) * maxSpeed);
+        this._dragAutoScrollVel = { x: vx, y: vy };
+        if ((vx || vy) && this._dragAutoScrollRaf === undefined && typeof requestAnimationFrame === 'function') {
+            const step = () => {
+                if (!this.drag || (!this._dragAutoScrollVel.x && !this._dragAutoScrollVel.y)) {
+                    this._dragAutoScrollRaf = undefined;
+                    return;
+                }
+                this.containerEL.scrollLeft += this._dragAutoScrollVel.x;
+                this.containerEL.scrollTop += this._dragAutoScrollVel.y;
+                this._dragAutoScrollRaf = requestAnimationFrame(step);
+            };
+            this._dragAutoScrollRaf = requestAnimationFrame(step);
+        }
+    }
+
+    private renderDragPreview(targetNode: INode, dragType: string) {
+        if (this._dragTargetNode && this._dragTargetNode !== targetNode) {
+            this._dragTargetNode.containEl?.classList?.remove('mm-drop-child', 'mm-drop-top', 'mm-drop-down');
+        }
+        this._dragTargetNode = targetNode;
+        targetNode.containEl?.classList?.remove('mm-drop-child', 'mm-drop-top', 'mm-drop-down');
+        if (dragType === 'top') targetNode.containEl?.classList?.add('mm-drop-top');
+        else if (dragType === 'down') targetNode.containEl?.classList?.add('mm-drop-down');
+        else targetNode.containEl?.classList?.add('mm-drop-child');
+
+        const svgHost = this.contentEL?.querySelector?.('svg');
+        const doc = this.contentEL?.ownerDocument;
+        if (!svgHost || !doc || !this._dragNode) return;
+        if (!this._dragPreviewSvg || this._dragPreviewSvg.parentNode !== svgHost) {
+            this._dragPreviewSvg = doc.createElementNS('http://www.w3.org/2000/svg', 'g');
+            this._dragPreviewSvg.classList.add('mm-drag-preview');
+            svgHost.appendChild(this._dragPreviewSvg);
+        }
+        this._dragPreviewSvg.textContent = '';
+        const src = this._dragNode.getBox();
+        const dst = targetNode.getBox();
+        const ns = svgHost.namespaceURI;
+        if (dragType === 'top' || dragType === 'down') {
+            const y = dragType === 'top' ? dst.y - 4 : dst.y + dst.height + 4;
+            const bar = doc.createElementNS(ns, 'line');
+            bar.setAttribute('x1', String(dst.x));
+            bar.setAttribute('y1', String(y));
+            bar.setAttribute('x2', String(dst.x + dst.width));
+            bar.setAttribute('y2', String(y));
+            bar.setAttribute('class', 'mm-drag-insert-line');
+            this._dragPreviewSvg.appendChild(bar);
+        } else {
+            const x1 = src.x + src.width / 2;
+            const y1 = src.y + src.height / 2;
+            const x2 = dragType.includes('left') ? dst.x : dst.x + dst.width;
+            const y2 = dst.y + dst.height / 2;
+            const mx = (x1 + x2) / 2;
+            const path = doc.createElementNS(ns, 'path');
+            path.setAttribute('d', `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`);
+            path.setAttribute('class', 'mm-drag-preview-curve');
+            this._dragPreviewSvg.appendChild(path);
+        }
+    }
+
     appDragend(evt: MouseEvent) {
         this.drag = false;
         this._dragNodes = [];
+        this.clearDragVisuals();
         this._indicateDom.style.display = 'none'
         this._menuDom.style.display = 'none';
     }
@@ -1922,6 +2013,7 @@ export default class MindMap {
         if (this.drag) {
             this.dx = x - this.startX;
             this.dy = y - this.startY;
+            this.updateDragAutoScroll(x, y);
         }
 
         if(this.drag && target.closest('.mm-node')){
@@ -1929,10 +2021,12 @@ export default class MindMap {
             var node = this.getNodeById(nodeId);
             if (this._dragNodes.some(root => containsNode(root, node))) {
                 this._indicateDom.style.display = 'none';
+                this.clearDragVisuals();
                 return;
             }
             var box = node.getBox();
             this._dragType = this._getDragType(node, x, y);
+            this.renderDragPreview(node, this._dragType);
             this._indicateDom.style.display = 'block';
             this._indicateDom.style.left = box.x + box.width / 2 - 40 / 2 + 'px';
             this._indicateDom.style.top = box.y - 90 + 'px';
@@ -1957,6 +2051,12 @@ export default class MindMap {
             }
         }else{
             this._indicateDom.style.display = 'none';
+            if (this._dragTargetNode) {
+                this._dragTargetNode.containEl?.classList?.remove('mm-drop-child', 'mm-drop-top', 'mm-drop-down');
+                this._dragTargetNode = undefined;
+            }
+            this._dragPreviewSvg?.remove();
+            this._dragPreviewSvg = undefined;
         }
 
     }
@@ -2031,6 +2131,7 @@ export default class MindMap {
         }
         this.drag = false;
         this._dragNodes = [];
+        this.clearDragVisuals();
         this._suppressClickUntil = Date.now() + 150;
 
         var files = evt.dataTransfer?.files || [];
@@ -2392,6 +2493,9 @@ export default class MindMap {
         this.shortcutsModal = undefined;
         this.iconPanel?.destroy();
         this.iconPanel = undefined;
+        this.minimap?.destroy();
+        this.minimap = undefined;
+        this.clearDragVisuals();
         this.clearSpacePan();
         this.focusedBranch = null;
         this.boundaries?.clear();

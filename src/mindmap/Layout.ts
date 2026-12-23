@@ -47,6 +47,11 @@ export default class Layout {
                 
             })
 
+        } else if (this.direct == 'down' || this.direct == 'timeline' || this.direct == 'fishbone') {
+            this.rights = root.children;
+            this.rights.forEach(r => {
+                this._setDirect(r, this.direct === 'down' ? 'down' : 'right');
+            });
         } else if (this.direct == 'left') {
             this.lefts = root.children;
             this.lefts.forEach(r => {
@@ -137,7 +142,19 @@ export default class Layout {
         }
         this.setDirect();
 
-        if(this.direct == 'right'){
+        if (this.direct == 'down') {
+           this.layoutDown();
+           this.createLink();
+           return;
+        } else if (this.direct == 'timeline') {
+           this.layoutTimeline();
+           this.createLink();
+           return;
+        } else if (this.direct == 'fishbone') {
+           this.layoutFishbone();
+           this.createLink();
+           return;
+        } else if(this.direct == 'right'){
            this.layoutRight();
         }else if(this.direct == 'left'){
            this.layoutLeft();
@@ -179,6 +196,128 @@ export default class Layout {
             children.forEach(child => this.moveNode(child, 0, dy));
         }
         node.boundingRect = null;
+    }
+
+    layoutDown() {
+        const root = this.root;
+        const hGap = Math.max(18, Math.round(this.nodeDis * 2));
+        const vGap = Math.max(36, Math.round(this.levelDis * 1.1));
+        const widthCache = new Map<Node, number>();
+        const measureWidth = (node: Node): number => {
+            const box = node.getBox();
+            if (!node.isExpand || !node.children.length) {
+                widthCache.set(node, box.width);
+                return box.width;
+            }
+            const visible = node.children.filter(c => c.isShow());
+            if (!visible.length) {
+                widthCache.set(node, box.width);
+                return box.width;
+            }
+            const total = visible.reduce((sum, c) => sum + measureWidth(c), 0) + hGap * (visible.length - 1);
+            const w = Math.max(box.width, total);
+            widthCache.set(node, w);
+            return w;
+        };
+        const place = (node: Node, centerX: number, topY: number) => {
+            const box = node.getBox();
+            node.setPosition(Math.round(centerX - box.width / 2), Math.round(topY));
+            if (!node.isExpand || !node.children.length) return;
+            const visible = node.children.filter(c => c.isShow());
+            if (!visible.length) return;
+            const childTotal = visible.reduce((sum, c) => sum + (widthCache.get(c) || c.getBox().width), 0) + hGap * (visible.length - 1);
+            let cursorX = centerX - childTotal / 2;
+            const nextY = topY + box.height + vGap;
+            for (const child of visible) {
+                const cw = widthCache.get(child) || child.getBox().width;
+                place(child, cursorX + cw / 2, nextY);
+                cursorX += cw + hGap;
+            }
+        };
+        measureWidth(root);
+        const rootPos = root.getPosition();
+        const rootBox = root.getBox();
+        place(root, rootPos.x + rootBox.width / 2, rootPos.y);
+    }
+
+    layoutTimeline() {
+        const root = this.root;
+        const rootBox = root.getBox();
+        const spineY = rootBox.y + rootBox.height / 2;
+        const hGap = Math.max(48, Math.round(this.levelDis * 1.4));
+        const vGap = Math.max(26, Math.round(this.nodeDis * 2.2));
+        const childGapX = Math.max(28, Math.round(this.levelDis * 0.85));
+        const childGapY = Math.max(8, this.nodeDis);
+
+        const placeRightSubtree = (node: Node, x: number, y: number, growUp: boolean): { width: number; height: number } => {
+            const box = node.getBox();
+            node.setPosition(Math.round(x), Math.round(y));
+            if (!node.isExpand || !node.children.length) return { width: box.width, height: box.height };
+            const visible = node.children.filter(c => c.isShow());
+            if (!visible.length) return { width: box.width, height: box.height };
+            let curY = growUp ? y - childGapY : y + box.height + childGapY;
+            let maxW = box.width;
+            let totalH = box.height;
+            for (const c of visible) {
+                const cb = c.getBox();
+                const cy = growUp ? curY - cb.height : curY;
+                const sub = placeRightSubtree(c, x + childGapX, cy, growUp);
+                maxW = Math.max(maxW, childGapX + sub.width);
+                totalH += childGapY + sub.height;
+                curY = growUp ? curY - sub.height - childGapY : curY + sub.height + childGapY;
+            }
+            return { width: maxW, height: totalH };
+        };
+
+        let cursorX = rootBox.x + rootBox.width + hGap;
+        const milestones = root.isExpand ? root.children.filter(c => c.isShow()) : [];
+        milestones.forEach((m, idx) => {
+            const mb = m.getBox();
+            const upper = idx % 2 === 0;
+            const my = upper ? spineY - vGap - mb.height : spineY + vGap;
+            const sub = placeRightSubtree(m, cursorX, my, upper);
+            cursorX += Math.max(mb.width, sub.width) + hGap;
+        });
+    }
+
+    layoutFishbone() {
+        const root = this.root;
+        const rootBox = root.getBox();
+        const spineY = rootBox.y + rootBox.height / 2;
+        const boneGapX = Math.max(90, Math.round(this.levelDis * 2.4));
+        const boneLenY = Math.max(64, Math.round(this.levelDis * 1.7));
+        const subGapY = Math.max(12, Math.round(this.nodeDis * 1.4));
+
+        const bones = root.isExpand ? root.children.filter(c => c.isShow()) : [];
+        let cursorX = rootBox.x - boneGapX;
+        bones.forEach((bone, idx) => {
+            const upper = idx % 2 === 0;
+            const bb = bone.getBox();
+            const bx = cursorX - bb.width - 28;
+            const by = upper ? spineY - boneLenY - bb.height : spineY + boneLenY;
+            bone.setPosition(Math.round(bx), Math.round(by));
+
+            let subMaxW = 0;
+            const placeSubs = (parent: Node, startY: number, depth: number) => {
+                if (!parent.isExpand || !parent.children.length) return startY;
+                const vis = parent.children.filter(c => c.isShow());
+                let curY = startY;
+                for (const c of vis) {
+                    const cb = c.getBox();
+                    const t = Math.min(0.85, Math.max(0.15, Math.abs(curY - spineY) / Math.max(1, boneLenY)));
+                    const ribX = cursorX - t * 44;
+                    const cx = ribX - cb.width - 20 - (depth - 1) * 18;
+                    c.setPosition(Math.round(cx), Math.round(curY));
+                    subMaxW = Math.max(subMaxW, cursorX - cx);
+                    curY = upper ? curY - cb.height - subGapY : curY + cb.height + subGapY;
+                    curY = placeSubs(c, curY, depth + 1);
+                }
+                return curY;
+            };
+            const firstSubY = upper ? spineY - 26 - 18 : spineY + 26;
+            placeSubs(bone, firstSubY, 1);
+            cursorX -= Math.max(boneGapX, bb.width + subMaxW + 48);
+        });
     }
 
     layoutMindMap(){
@@ -639,7 +778,116 @@ export default class Layout {
             }
         });
 
+        if (this.direct === 'down' || this.direct === 'timeline' || this.direct === 'fishbone') {
+            this.createSpecialLinks();
+            return;
+        }
+
 		createLine(root);
+    }
+
+    private createSpecialLinks() {
+        const root = this.root;
+        const lineWidth = this.lineWidth;
+        const lineStyle = this.mind?.pageTheme?.lineStyle || 'curve';
+
+        if (this.direct === 'down') {
+            const drawOrg = (parent: Node) => {
+                if (!parent.isExpand || !parent.children.length) return;
+                const pBox = parent.getBox();
+                const x1 = Math.round(pBox.x + pBox.width / 2);
+                const y1 = Math.round(pBox.y + pBox.height);
+                parent.children.forEach(child => {
+                    if (!child.isShow()) return;
+                    const stroke = parent.stroke || child.stroke || '#3b82f6';
+                    child.stroke = stroke;
+                    const cBox = child.getBox();
+                    const x2 = Math.round(cBox.x + cBox.width / 2);
+                    const y2 = Math.round(cBox.y);
+                    const midY = Math.round((y1 + y2) / 2);
+                    const d = lineStyle === 'straight'
+                        ? `M${x1} ${y1} L${x2} ${y2}`
+                        : lineStyle === 'polyline'
+                            ? `M${x1} ${y1} L${x1} ${midY} L${x2} ${midY} L${x2} ${y2}`
+                            : `M${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`;
+                    const p = this.svgDom.path(d).stroke({ color: stroke, width: lineWidth, linecap: 'round', linejoin: 'round', dasharray: branchDashArray(parent.data.nodeStyle, child.data.nodeStyle) }).fill('none');
+                    p.attr?.({ 'data-branch-node': child.getId(), 'data-branch-parent': parent.getId() });
+                    drawOrg(child);
+                });
+            };
+            drawOrg(root);
+            return;
+        }
+
+        if (this.direct === 'timeline') {
+            const rBox = root.getBox();
+            const spineY = Math.round(rBox.y + rBox.height / 2);
+            const milestones = root.isExpand ? root.children.filter(c => c.isShow()) : [];
+            if (milestones.length) {
+                const last = milestones[milestones.length - 1].getBox();
+                const spineEndX = Math.round(last.x + last.width + 24);
+                const spine = this.svgDom.path(`M${Math.round(rBox.x + rBox.width)} ${spineY} L${spineEndX} ${spineY}`).stroke({ color: '#3b82f6', width: lineWidth + 1.5, linecap: 'round' }).fill('none');
+                spine.attr?.({ 'data-branch-node': root.getId(), 'data-branch-parent': root.getId() });
+            }
+            const drawSub = (parent: Node) => {
+                if (!parent.isExpand) return;
+                const pBox = parent.getBox();
+                parent.children.forEach(c => {
+                    if (!c.isShow()) return;
+                    c.stroke = parent.stroke;
+                    const cBox = c.getBox();
+                    const x1 = Math.round(pBox.x + 12);
+                    const y1 = Math.round(pBox.y + pBox.height / 2);
+                    const x2 = Math.round(cBox.x);
+                    const y2 = Math.round(cBox.y + cBox.height / 2);
+                    const p = this.svgDom.path(`M${x1} ${y1} L${x1} ${y2} L${x2} ${y2}`).stroke({ color: c.stroke || '#3b82f6', width: lineWidth, linecap: 'round', linejoin: 'round' }).fill('none');
+                    p.attr?.({ 'data-branch-node': c.getId(), 'data-branch-parent': parent.getId() });
+                    drawSub(c);
+                });
+            };
+            milestones.forEach(m => {
+                const mBox = m.getBox();
+                const mx = Math.round(mBox.x + 16);
+                const my = mBox.y < spineY ? Math.round(mBox.y + mBox.height) : Math.round(mBox.y);
+                const p = this.svgDom.path(`M${mx} ${spineY} L${mx} ${my}`).stroke({ color: m.stroke || '#3b82f6', width: lineWidth + 0.5, linecap: 'round' }).fill('none');
+                p.attr?.({ 'data-branch-node': m.getId(), 'data-branch-parent': root.getId() });
+                drawSub(m);
+            });
+            return;
+        }
+
+        if (this.direct === 'fishbone') {
+            const rBox = root.getBox();
+            const spineY = Math.round(rBox.y + rBox.height / 2);
+            const bones = root.isExpand ? root.children.filter(c => c.isShow()) : [];
+            if (bones.length) {
+                const minX = Math.min(...bones.map(b => b.getBox().x)) - 36;
+                const spine = this.svgDom.path(`M${Math.round(minX)} ${spineY} L${Math.round(rBox.x)} ${spineY}`).stroke({ color: '#3b82f6', width: lineWidth + 2, linecap: 'round' }).fill('none');
+                spine.attr?.({ 'data-branch-node': root.getId(), 'data-branch-parent': root.getId() });
+            }
+            const drawFishSubs = (parent: Node) => {
+                if (!parent.isExpand) return;
+                parent.children.forEach(c => {
+                    if (!c.isShow()) return;
+                    c.stroke = parent.stroke;
+                    const cBox = c.getBox();
+                    const pBox = parent.getBox();
+                    const y = Math.round(cBox.y + cBox.height / 2);
+                    const p = this.svgDom.path(`M${Math.round(cBox.x + cBox.width)} ${y} L${Math.round(pBox.x + pBox.width + 18)} ${y}`).stroke({ color: c.stroke || '#3b82f6', width: lineWidth, linecap: 'round' }).fill('none');
+                    p.attr?.({ 'data-branch-node': c.getId(), 'data-branch-parent': parent.getId() });
+                    drawFishSubs(c);
+                });
+            };
+            bones.forEach(bone => {
+                const bBox = bone.getBox();
+                const attachX = Math.round(bBox.x + bBox.width + 44);
+                const tipX = Math.round(bBox.x + bBox.width);
+                const tipY = Math.round(bBox.y + bBox.height / 2);
+                const p = this.svgDom.path(`M${attachX} ${spineY} L${tipX} ${tipY}`).stroke({ color: bone.stroke || '#3b82f6', width: lineWidth + 0.6, linecap: 'round' }).fill('none');
+                p.attr?.({ 'data-branch-node': bone.getId(), 'data-branch-parent': root.getId() });
+                drawFishSubs(bone);
+            });
+        }
     }
 
     

@@ -1,6 +1,6 @@
-export type LayoutDirection = 'mindmap' | 'right' | 'left' | 'clockwise';
+export type LayoutDirection = 'mindmap' | 'right' | 'left' | 'clockwise' | 'down' | 'timeline' | 'fishbone';
 
-export const LAYOUT_DIRECTIONS: readonly LayoutDirection[] = ['mindmap', 'right', 'left', 'clockwise'];
+export const LAYOUT_DIRECTIONS: readonly LayoutDirection[] = ['mindmap', 'right', 'left', 'clockwise', 'down', 'timeline', 'fishbone'];
 
 export interface ExtractedPageLayout {
   main: string;
@@ -14,7 +14,7 @@ const LAYOUT_PREFIX = '<!-- mm:layout ';
 /** Parse a known layout direction; `'mind map'` is accepted as a legacy alias of `'mindmap'`. */
 export function parseLayoutDirection(value: unknown): LayoutDirection | undefined {
   if (value === 'mindmap' || value === 'mind map') return 'mindmap';
-  if (value === 'right' || value === 'left' || value === 'clockwise') return value;
+  if (value === 'right' || value === 'left' || value === 'clockwise' || value === 'down' || value === 'timeline' || value === 'fishbone') return value;
   return undefined;
 }
 
@@ -22,11 +22,14 @@ export function normalizeLayoutDirection(value: unknown, fallback: LayoutDirecti
   return parseLayoutDirection(value) || fallback;
 }
 
-export function layoutDirectionLabelKey(direct: LayoutDirection): 'Centered' | 'Right' | 'Left' | 'Clockwise' {
+export function layoutDirectionLabelKey(direct: LayoutDirection): 'Centered' | 'Right' | 'Left' | 'Clockwise' | 'Org chart' | 'Timeline' | 'Fishbone' {
   switch (direct) {
     case 'right': return 'Right';
     case 'left': return 'Left';
     case 'clockwise': return 'Clockwise';
+    case 'down': return 'Org chart';
+    case 'timeline': return 'Timeline';
+    case 'fishbone': return 'Fishbone';
     default: return 'Centered';
   }
 }

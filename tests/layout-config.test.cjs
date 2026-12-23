@@ -230,8 +230,8 @@ function createMap(defaultDirect = 'mindmap', pageDirect = undefined) {
   return { map, a, a1, b, b1, c, d, changes: () => changeCount, toolbars: () => toolbarCount };
 }
 
-test('layout direction parsing and label mapping cover the four supported modes', () => {
-  assert.deepEqual(Array.from(layoutConfig.LAYOUT_DIRECTIONS), ['mindmap', 'right', 'left', 'clockwise']);
+test('layout direction parsing and label mapping cover the supported modes', () => {
+  assert.deepEqual(Array.from(layoutConfig.LAYOUT_DIRECTIONS), ['mindmap', 'right', 'left', 'clockwise', 'down', 'timeline', 'fishbone']);
   assert.equal(layoutConfig.parseLayoutDirection('mindmap'), 'mindmap');
   assert.equal(layoutConfig.parseLayoutDirection('mind map'), 'mindmap');
   assert.equal(layoutConfig.parseLayoutDirection('right'), 'right');
