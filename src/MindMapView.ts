@@ -1144,16 +1144,24 @@ export class MindMapView extends TextFileView implements HoverParent {
   }
 
   private prefillSnapshotFilter(filePath: string) {
-    if (!filePath) return;
     const doc = this.contentEl?.ownerDocument || (typeof document !== 'undefined' ? document : undefined);
     if (!doc) return;
-    setTimeout(() => {
-      const input = doc.querySelector('.modal-container input[type="search"], .modal-container input[type="text"], .modal-container .search-input-container input') as HTMLInputElement | null;
-      if (input && !input.value) {
-        input.value = filePath;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
+    const enhanceModal = () => {
+      const containers = doc.querySelectorAll?.('.modal-container');
+      if (containers && containers.length) {
+        const top = containers[containers.length - 1] as HTMLElement;
+        top.classList?.add('mm-tech-modal-host');
+        if (filePath) {
+          const input = top.querySelector('input[type="search"], input[type="text"], .search-input-container input') as HTMLInputElement | null;
+          if (input && !input.value) {
+            input.value = filePath;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        }
       }
-    }, 80);
+    };
+    setTimeout(enhanceModal, 40);
+    setTimeout(enhanceModal, 140);
   }
 
   private dedupeAndEnhancePaneMenu(menu: Menu) {

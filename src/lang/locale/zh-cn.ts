@@ -405,4 +405,10 @@ export default {
     'Recent mind maps': '打开最近的思维导图',
     'Current': '当前',
     'No other recent mind maps': '暂无其他最近打开的思维导图',
+    'Format settings': '格式设置',
+    'All canvases': '全部画布',
+    'Basic logic': '基础逻辑图',
+    'Organization': '组织结构图',
+    'Default & Business': '默认与商务',
+    'Creative & Minimal': '个性与极简',
 };

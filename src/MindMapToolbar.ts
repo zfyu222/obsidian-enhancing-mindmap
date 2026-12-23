@@ -198,8 +198,14 @@ export default class MindMapToolbar {
     sep();
 
     // Group 4: Structure▾, Theme▾, Format (right panel)
-    button('structure', t('Structure'), t('Mind map layout'), event => this.showStructureMenu(event), { labeled: true, caret: true });
-    button('theme', t('Theme'), t('Theme'), event => this.showThemeMenu(event), { labeled: true, caret: true });
+    button('structure', t('Structure'), t('Mind map layout'), event => {
+      if (map.view?.panel?.openCanvasFlyout) map.view.panel.openCanvasFlyout('structure');
+      else this.showStructureMenu(event);
+    }, { labeled: true, caret: true });
+    button('theme', t('Theme'), t('Theme'), event => {
+      if (map.view?.panel?.openCanvasFlyout) map.view.panel.openCanvasFlyout('theme');
+      else this.showThemeMenu(event);
+    }, { labeled: true, caret: true });
     button('panel', t('Format'), t('Toggle mind map panel'), () => map.view?.panel?.toggle(), { labeled: true });
     sep();
 

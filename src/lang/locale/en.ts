@@ -428,4 +428,10 @@ export default {
     'Recent mind maps': 'Recent mind maps',
     'Current': 'Current',
     'No other recent mind maps': 'No other recent mind maps',
+    'Format settings': 'Format settings',
+    'All canvases': 'All canvases',
+    'Basic logic': 'Logic chart',
+    'Organization': 'Org chart',
+    'Default & Business': 'Default & Business',
+    'Creative & Minimal': 'Creative & Minimal',
 };

@@ -70,6 +70,15 @@ export default class MindMapPanel {
     private canvasTabBtn!: HTMLButtonElement;
     private stylePane!: HTMLElement;
     private canvasPane!: HTMLElement;
+    private hostEl: HTMLElement;
+    private structureTrigger!: HTMLButtonElement;
+    private structureThumb!: HTMLElement;
+    private structureLabel!: HTMLElement;
+    private themeTrigger!: HTMLButtonElement;
+    private themeThumb!: HTMLElement;
+    private themeLabel!: HTMLElement;
+    private flyoutEl: HTMLElement | null = null;
+    private activeFlyout: 'structure' | 'theme' | null = null;
     private themeCards: HTMLButtonElement[] = [];
     private layoutTiles: HTMLButtonElement[] = [];
     private lineStyleButtons: Record<BranchLineStyle, HTMLButtonElement> = {} as any;
@@ -79,6 +88,7 @@ export default class MindMapPanel {
     private nodeDisRange!: HTMLInputElement;
     private nodeDisValue!: HTMLElement;
     constructor(private map: MindMap, host: HTMLElement, manage: () => void, private mobile = false) {
+        this.hostEl = host;
         this.doc = host.ownerDocument;
         this.element = document.createElement('aside'); this.element.className = 'mm-side-panel';
         this.element.setAttribute('aria-label', t('Mind map panel'));
@@ -97,7 +107,7 @@ export default class MindMapPanel {
         const header = this.doc.createElement('div');
         header.className = 'mm-drawer-header';
         const title = this.doc.createElement('h3');
-        title.textContent = t('Format');
+        title.textContent = t('Format settings');
         const close = this.doc.createElement('button');
         close.type = 'button';
         close.className = 'mm-drawer-close';
@@ -114,9 +124,9 @@ export default class MindMapPanel {
 
         const tabs = this.doc.createElement('div');
         tabs.className = 'mm-segmented-tabs';
-        this.styleTabBtn = this.makePanelTab(t('Tab style'), 'style');
         this.canvasTabBtn = this.makePanelTab(t('Tab canvas'), 'canvas');
-        tabs.append(this.styleTabBtn, this.canvasTabBtn);
+        this.styleTabBtn = this.makePanelTab(t('Tab style'), 'style');
+        tabs.append(this.canvasTabBtn, this.styleTabBtn);
         this.element.appendChild(tabs);
 
         const body = this.doc.createElement('div');
@@ -126,11 +136,11 @@ export default class MindMapPanel {
         this.canvasPane = this.doc.createElement('div');
         this.canvasPane.className = 'mm-panel-pane';
         this.canvasPane.hidden = true;
-        body.append(this.stylePane, this.canvasPane);
+        body.append(this.canvasPane, this.stylePane);
         this.element.appendChild(body);
 
-        this.themeControls(this.canvasPane);
         this.layoutControls(this.canvasPane);
+        this.themeControls(this.canvasPane);
         if (!map.highlights) map.highlights = new KeywordHighlighter(map);
         this.keywordControls(this.canvasPane);
 
@@ -238,11 +248,203 @@ export default class MindMapPanel {
         return btn;
     }
     private switchTab(tab: 'style' | 'canvas') {
+        this.closeFlyout();
         this.activeTab = tab;
         this.styleTabBtn.classList.toggle('is-active', tab === 'style');
         this.canvasTabBtn.classList.toggle('is-active', tab === 'canvas');
         this.stylePane.hidden = tab !== 'style';
         this.canvasPane.hidden = tab !== 'canvas';
+    }
+    openCanvasFlyout(kind: 'structure' | 'theme') {
+        if (this.mobile) return;
+        const alreadySame = !this.element.hidden && this.activeTab === 'canvas' && this.activeFlyout === kind;
+        if (alreadySame) {
+            this.closeFlyout();
+            return;
+        }
+        this.map.iconPanel?.hide?.();
+        if (this.element.hidden) {
+            this.element.hidden = false;
+            this.autoOpened = false;
+            this.openedByClick = false;
+            this.userPinned = true;
+            this.syncToggleVisual();
+        }
+        this.switchTab('canvas');
+        this.update();
+        this.toggleFlyout(kind);
+    }
+    private structureSvg(direct: LayoutDirection): string {
+        const map: Record<LayoutDirection, string> = {
+            mindmap:
+                '<rect x="33" y="19" width="22" height="12" rx="3" fill="#64748b"/>' +
+                '<path d="M33 25 C25 25 25 11 19 11 M33 25 C25 25 25 25 19 25 M33 25 C25 25 25 39 19 39 M55 25 C63 25 63 11 69 11 M55 25 C63 25 63 25 69 25 M55 25 C63 25 63 39 69 39" fill="none" stroke="#94a3b8" stroke-width="1.6"/>' +
+                '<rect x="6" y="8" width="13" height="6" rx="2" fill="#cbd5e1"/><rect x="6" y="22" width="13" height="6" rx="2" fill="#cbd5e1"/><rect x="6" y="36" width="13" height="6" rx="2" fill="#cbd5e1"/>' +
+                '<rect x="69" y="8" width="13" height="6" rx="2" fill="#cbd5e1"/><rect x="69" y="22" width="13" height="6" rx="2" fill="#cbd5e1"/><rect x="69" y="36" width="13" height="6" rx="2" fill="#cbd5e1"/>',
+            right:
+                '<rect x="8" y="19" width="22" height="12" rx="3" fill="#64748b"/>' +
+                '<path d="M30 25 C38 25 38 11 45 11 M30 25 L45 25 M30 25 C38 25 38 39 45 39 M60 11 L68 11 M60 25 L68 25 M60 39 L68 39" fill="none" stroke="#94a3b8" stroke-width="1.6"/>' +
+                '<rect x="45" y="8" width="15" height="6" rx="2" fill="#cbd5e1"/><rect x="45" y="22" width="15" height="6" rx="2" fill="#cbd5e1"/><rect x="45" y="36" width="15" height="6" rx="2" fill="#cbd5e1"/>' +
+                '<rect x="68" y="8" width="12" height="6" rx="2" fill="#e2e8f0"/><rect x="68" y="22" width="12" height="6" rx="2" fill="#e2e8f0"/><rect x="68" y="36" width="12" height="6" rx="2" fill="#e2e8f0"/>',
+            left:
+                '<rect x="58" y="19" width="22" height="12" rx="3" fill="#64748b"/>' +
+                '<path d="M58 25 C50 25 50 11 43 11 M58 25 L43 25 M58 25 C50 25 50 39 43 39 M28 11 L20 11 M28 25 L20 25 M28 39 L20 39" fill="none" stroke="#94a3b8" stroke-width="1.6"/>' +
+                '<rect x="28" y="8" width="15" height="6" rx="2" fill="#cbd5e1"/><rect x="28" y="22" width="15" height="6" rx="2" fill="#cbd5e1"/><rect x="28" y="36" width="15" height="6" rx="2" fill="#cbd5e1"/>' +
+                '<rect x="8" y="8" width="12" height="6" rx="2" fill="#e2e8f0"/><rect x="8" y="22" width="12" height="6" rx="2" fill="#e2e8f0"/><rect x="8" y="36" width="12" height="6" rx="2" fill="#e2e8f0"/>',
+            clockwise:
+                '<rect x="33" y="19" width="22" height="12" rx="3" fill="#64748b"/>' +
+                '<path d="M44 10 A16 15 0 1 1 28 25" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="3 2"/>' +
+                '<rect x="64" y="10" width="15" height="6" rx="2" fill="#cbd5e1"/><rect x="64" y="34" width="15" height="6" rx="2" fill="#cbd5e1"/><rect x="9" y="34" width="15" height="6" rx="2" fill="#cbd5e1"/>',
+            down:
+                '<rect x="33" y="5" width="22" height="9" rx="2.5" fill="#64748b"/>' +
+                '<path d="M44 14 V21 M22 21 H66 M22 21 V26 M44 21 V26 M66 21 V26 M22 33 V38 M66 33 V38" fill="none" stroke="#94a3b8" stroke-width="1.6"/>' +
+                '<rect x="13" y="26" width="18" height="7" rx="2" fill="#cbd5e1"/><rect x="35" y="26" width="18" height="7" rx="2" fill="#cbd5e1"/><rect x="57" y="26" width="18" height="7" rx="2" fill="#cbd5e1"/>' +
+                '<rect x="15" y="38" width="14" height="5" rx="1.5" fill="#e2e8f0"/><rect x="59" y="38" width="14" height="5" rx="1.5" fill="#e2e8f0"/>',
+            timeline:
+                '<rect x="7" y="20" width="18" height="10" rx="2.5" fill="#64748b"/>' +
+                '<path d="M25 25 H81 M40 25 V14 M58 25 V36 M74 25 V14" fill="none" stroke="#94a3b8" stroke-width="1.7"/>' +
+                '<rect x="31" y="7" width="18" height="7" rx="2" fill="#cbd5e1"/><rect x="49" y="36" width="18" height="7" rx="2" fill="#cbd5e1"/><rect x="65" y="7" width="16" height="7" rx="2" fill="#cbd5e1"/>',
+            fishbone:
+                '<path d="M12 25 H66 M66 25 L79 18 V32 Z" fill="#64748b" stroke="#94a3b8" stroke-width="1.6" stroke-linejoin="round"/>' +
+                '<path d="M30 25 L20 11 M48 25 L38 11 M34 25 L24 39 M52 25 L42 39" fill="none" stroke="#94a3b8" stroke-width="1.6"/>' +
+                '<rect x="10" y="7" width="16" height="5" rx="1.5" fill="#cbd5e1"/><rect x="30" y="7" width="16" height="5" rx="1.5" fill="#cbd5e1"/>' +
+                '<rect x="14" y="38" width="16" height="5" rx="1.5" fill="#cbd5e1"/><rect x="34" y="38" width="16" height="5" rx="1.5" fill="#cbd5e1"/>'
+        };
+        return `<svg viewBox="0 0 88 50" width="88" height="50" aria-hidden="true">${map[direct]}</svg>`;
+    }
+    private themeSvg(presetId: string): string {
+        const def = THEME_PRESETS.find(d => d.id === presetId) || THEME_PRESETS[0];
+        const c1 = def.palette[0];
+        const c2 = def.palette[1] || c1;
+        const c3 = def.palette[2] || c1;
+        return (
+            `<span class="mm-theme-preview" style="background:${def.previewBg}">` +
+            `<svg viewBox="0 0 88 46" width="88" height="46" aria-hidden="true">` +
+            `<path d="M35 23 C46 23 46 11 56 11" fill="none" stroke="${c1}" stroke-width="2" stroke-linecap="round"/>` +
+            `<path d="M35 23 C46 23 46 23 56 23" fill="none" stroke="${c2}" stroke-width="2" stroke-linecap="round"/>` +
+            `<path d="M35 23 C46 23 46 35 56 35" fill="none" stroke="${c3}" stroke-width="2" stroke-linecap="round"/>` +
+            `<rect x="9" y="16" width="26" height="14" rx="4.5" fill="${def.previewRoot}"/>` +
+            `<rect x="56" y="8" width="22" height="6" rx="3" fill="${c1}" opacity="0.88"/>` +
+            `<rect x="56" y="20" width="22" height="6" rx="3" fill="${c2}" opacity="0.88"/>` +
+            `<rect x="56" y="32" width="22" height="6" rx="3" fill="${c3}" opacity="0.88"/>` +
+            `</svg></span>`
+        );
+    }
+    private toggleFlyout(kind: 'structure' | 'theme') {
+        if (this.activeFlyout === kind) {
+            this.closeFlyout();
+            return;
+        }
+        this.closeFlyout();
+        const flyout = this.doc.createElement('div');
+        flyout.className = `mm-canvas-flyout mm-canvas-flyout-${kind}`;
+        flyout.setAttribute('role', 'dialog');
+        flyout.addEventListener('mousedown', e => e.stopPropagation());
+
+        if (kind === 'structure') {
+            const groups: Array<{ titleKey: string; items: LayoutDirection[] }> = [
+                { titleKey: 'Basic logic', items: ['mindmap', 'right', 'left', 'clockwise'] },
+                { titleKey: 'Organization', items: ['down'] },
+                { titleKey: 'Timeline', items: ['timeline'] },
+                { titleKey: 'Fishbone', items: ['fishbone'] }
+            ];
+            const defaultDirect = normalizeLayoutDirection(this.map.setting?.layoutDirect);
+            const effectiveDirect = this.map.pageLayoutDirect || defaultDirect;
+            this.layoutTiles = [];
+            for (const group of groups) {
+                const sec = this.doc.createElement('div');
+                sec.className = 'mm-flyout-section';
+                const heading = this.doc.createElement('div');
+                heading.className = 'mm-flyout-section-title';
+                heading.textContent = t(group.titleKey as any);
+                const grid = this.doc.createElement('div');
+                grid.className = 'mm-flyout-grid';
+                for (const direct of group.items) {
+                    const tile = this.doc.createElement('button');
+                    tile.type = 'button';
+                    tile.className = 'mm-flyout-card' + (direct === effectiveDirect ? ' is-active' : '');
+                    tile.dataset.direct = direct;
+                    tile.innerHTML = `<span class="mm-flyout-thumb">${this.structureSvg(direct)}</span><span class="mm-flyout-name">${t(layoutDirectionLabelKey(direct))}</span>`;
+                    tile.addEventListener('click', () => {
+                        if (this.pending || this.map.isComposing || this.map.layoutPreserved) return;
+                        this.cancelFontSize();
+                        this.map.setLayoutDirect(direct);
+                        this.map.focusAfterHistory();
+                        this.update();
+                        this.closeFlyout();
+                    });
+                    this.layoutTiles.push(tile);
+                    grid.appendChild(tile);
+                }
+                sec.append(heading, grid);
+                flyout.appendChild(sec);
+            }
+        } else {
+            const groups: Array<{ titleKey: string; ids: string[] }> = [
+                { titleKey: 'Default & Business', ids: ['default', 'business-blue', 'fresh-green', 'morandi'] },
+                { titleKey: 'Creative & Minimal', ids: ['warm-amber', 'minimal-mono', 'dark-neon'] }
+            ];
+            const activeTheme = this.map.pageTheme?.preset || 'default';
+            this.themeCards = [];
+            for (const group of groups) {
+                const sec = this.doc.createElement('div');
+                sec.className = 'mm-flyout-section';
+                const heading = this.doc.createElement('div');
+                heading.className = 'mm-flyout-section-title';
+                heading.textContent = t(group.titleKey as any);
+                const grid = this.doc.createElement('div');
+                grid.className = 'mm-flyout-grid';
+                for (const id of group.ids) {
+                    const def = THEME_PRESETS.find(d => d.id === id);
+                    if (!def) continue;
+                    const card = this.doc.createElement('button');
+                    card.type = 'button';
+                    card.className = 'mm-flyout-card' + (def.id === activeTheme ? ' is-active' : '');
+                    card.dataset.themeId = def.id;
+                    card.innerHTML = `<span class="mm-flyout-thumb">${this.themeSvg(def.id)}</span><span class="mm-flyout-name">${t(def.labelKey as any)}</span>`;
+                    card.addEventListener('click', () => {
+                        if (this.pending || this.map.isComposing || this.map.themePreserved) return;
+                        this.map.setPageTheme?.({ preset: def.id === 'default' ? undefined : def.id });
+                        this.update();
+                        this.closeFlyout();
+                    });
+                    this.themeCards.push(card);
+                    grid.appendChild(card);
+                }
+                sec.append(heading, grid);
+                flyout.appendChild(sec);
+            }
+        }
+
+        this.hostEl.appendChild(flyout);
+        this.flyoutEl = flyout;
+        this.activeFlyout = kind;
+        this.structureTrigger?.classList.toggle('is-open', kind === 'structure');
+        this.themeTrigger?.classList.toggle('is-open', kind === 'theme');
+        this.doc.addEventListener('mousedown', this.onFlyoutOutsideDown, true);
+        this.doc.addEventListener('keydown', this.onFlyoutKeyDown, true);
+    }
+    private onFlyoutOutsideDown = (e: MouseEvent) => {
+        const target = e.target as Node | null;
+        if (!target) return;
+        if (this.flyoutEl?.contains(target) || this.structureTrigger?.contains(target) || this.themeTrigger?.contains(target)) return;
+        this.closeFlyout();
+    };
+    private onFlyoutKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            this.closeFlyout();
+        }
+    };
+    closeFlyout() {
+        this.doc.removeEventListener('mousedown', this.onFlyoutOutsideDown, true);
+        this.doc.removeEventListener('keydown', this.onFlyoutKeyDown, true);
+        this.flyoutEl?.remove();
+        this.flyoutEl = null;
+        this.activeFlyout = null;
+        this.structureTrigger?.classList.remove('is-open');
+        this.themeTrigger?.classList.remove('is-open');
     }
     private themeControls(parent: HTMLElement) {
         const section = this.doc.createElement('section');
@@ -251,38 +453,23 @@ export default class MindMapPanel {
         heading.textContent = t('Theme');
         section.appendChild(heading);
 
-        const grid = this.doc.createElement('div');
-        grid.className = 'mm-theme-grid';
-        this.themeCards = THEME_PRESETS.map(def => {
-            const card = this.doc.createElement('button');
-            card.type = 'button';
-            card.className = 'mm-theme-card';
-            card.dataset.themeId = def.id;
-            const c1 = def.palette[0];
-            const c2 = def.palette[1] || c1;
-            const c3 = def.palette[2] || c1;
-            card.innerHTML =
-                `<span class="mm-theme-preview" style="background:${def.previewBg}">` +
-                `<svg viewBox="0 0 88 38" width="88" height="38" aria-hidden="true">` +
-                `<path d="M36 19 C48 19 48 9 58 9" fill="none" stroke="${c1}" stroke-width="2" stroke-linecap="round"/>` +
-                `<path d="M36 19 C48 19 48 19 58 19" fill="none" stroke="${c2}" stroke-width="2" stroke-linecap="round"/>` +
-                `<path d="M36 19 C48 19 48 29 58 29" fill="none" stroke="${c3}" stroke-width="2" stroke-linecap="round"/>` +
-                `<rect x="10" y="12" width="26" height="14" rx="5" fill="${def.previewRoot}"/>` +
-                `<rect x="58" y="6" width="20" height="6" rx="3" fill="${c1}" opacity="0.85"/>` +
-                `<rect x="58" y="16" width="20" height="6" rx="3" fill="${c2}" opacity="0.85"/>` +
-                `<rect x="58" y="26" width="20" height="6" rx="3" fill="${c3}" opacity="0.85"/>` +
-                `</svg></span>` +
-                `<span class="mm-theme-name">${t(def.labelKey as any)}</span>`;
-            card.addEventListener('mousedown', e => e.preventDefault());
-            card.addEventListener('click', () => {
-                if (this.pending || this.map.isComposing) return;
-                this.map.setPageTheme?.({ preset: def.id === 'default' ? undefined : def.id });
-                this.update();
-            });
-            grid.appendChild(card);
-            return card;
+        this.themeTrigger = this.doc.createElement('button');
+        this.themeTrigger.type = 'button';
+        this.themeTrigger.className = 'mm-picker-trigger';
+        this.themeThumb = this.doc.createElement('span');
+        this.themeThumb.className = 'mm-picker-thumb';
+        this.themeLabel = this.doc.createElement('span');
+        this.themeLabel.className = 'mm-picker-label';
+        const caret = this.doc.createElement('span');
+        caret.className = 'mm-picker-caret';
+        caret.textContent = '▾';
+        this.themeTrigger.append(this.themeThumb, this.themeLabel, caret);
+        this.themeTrigger.addEventListener('mousedown', e => e.preventDefault());
+        this.themeTrigger.addEventListener('click', () => {
+            if (this.pending || this.map.isComposing || this.map.themePreserved) return;
+            this.toggleFlyout('theme');
         });
-        section.appendChild(grid);
+        section.appendChild(this.themeTrigger);
 
         const lineRow = this.doc.createElement('div');
         lineRow.className = 'mm-panel-inline-group';
@@ -436,38 +623,27 @@ export default class MindMapPanel {
     private layoutControls(parent: HTMLElement = this.canvasPane) {
         const section = this.doc.createElement('section'); section.className = 'mm-panel-card mm-panel-layout';
         const heading = this.doc.createElement('h4'); heading.textContent = t('Visual structure'); section.appendChild(heading);
-        const structIcons: Record<LayoutDirection, string> = {
-            mindmap: '<rect x="11" y="9" width="8" height="6" rx="1.5" fill="currentColor"/><path d="M11 12H5V6M11 12H5v6M19 12h6V6M19 12h6v6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
-            right: '<rect x="3" y="9" width="7" height="6" rx="1.5" fill="currentColor"/><path d="M10 12h6V5h8M16 12h8M16 12v7h8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
-            left: '<rect x="20" y="9" width="7" height="6" rx="1.5" fill="currentColor"/><path d="M20 12h-6V5H6M14 12H6M14 12v7H6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
-            clockwise: '<circle cx="15" cy="12" r="3" fill="currentColor"/><path d="M15 4a8 8 0 1 1-6.5 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M6.5 4.5 8.5 7.5 5 8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
-            down: '<rect x="11" y="3" width="8" height="5" rx="1.5" fill="currentColor"/><path d="M15 8v4H6v7M15 12v7M15 12h9v7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
-            timeline: '<path d="M4 12h22M10 12V6M16 12v6M22 12V6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="10" cy="12" r="2" fill="currentColor"/><circle cx="16" cy="12" r="2" fill="currentColor"/><circle cx="22" cy="12" r="2" fill="currentColor"/>',
-            fishbone: '<path d="M4 12h20M24 12l-4-4v8Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 12 6 5M16 12l-4-7M12 12l-4 7M18 12l-4 7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>'
-        };
-        const tileGrid = this.doc.createElement('div');
-        tileGrid.className = 'mm-structure-grid';
-        this.layoutTiles = LAYOUT_DIRECTIONS.map(direct => {
-            const tile = this.doc.createElement('button');
-            tile.type = 'button';
-            tile.className = 'mm-structure-tile';
-            tile.dataset.direct = direct;
-            tile.innerHTML = `<svg viewBox="0 0 30 24" width="28" height="22" aria-hidden="true">${structIcons[direct]}</svg><span>${t(layoutDirectionLabelKey(direct))}</span>`;
-            tile.addEventListener('mousedown', e => e.preventDefault());
-            tile.addEventListener('click', () => {
-                if (this.pending || this.map.isComposing || this.map.layoutPreserved) return;
-                this.cancelFontSize();
-                this.map.setLayoutDirect(direct);
-                this.map.focusAfterHistory();
-                this.update();
-            });
-            tileGrid.appendChild(tile);
-            return tile;
+
+        this.structureTrigger = this.doc.createElement('button');
+        this.structureTrigger.type = 'button';
+        this.structureTrigger.className = 'mm-picker-trigger';
+        this.structureThumb = this.doc.createElement('span');
+        this.structureThumb.className = 'mm-picker-thumb';
+        this.structureLabel = this.doc.createElement('span');
+        this.structureLabel.className = 'mm-picker-label';
+        const caret = this.doc.createElement('span');
+        caret.className = 'mm-picker-caret';
+        caret.textContent = '▾';
+        this.structureTrigger.append(this.structureThumb, this.structureLabel, caret);
+        this.structureTrigger.addEventListener('mousedown', e => e.preventDefault());
+        this.structureTrigger.addEventListener('click', () => {
+            if (this.pending || this.map.isComposing || this.map.layoutPreserved) return;
+            this.toggleFlyout('structure');
         });
-        section.appendChild(tileGrid);
+        section.appendChild(this.structureTrigger);
 
         this.layoutSelect = this.doc.createElement('select');
-        this.layoutSelect.className = 'mm-layout-select-compact';
+        this.layoutSelect.className = 'mm-sr-only';
         this.layoutSelect.setAttribute('aria-label', t('Mind map layout direct'));
         this.layoutSelect.addEventListener('change', () => {
             if (this.pending || this.map.isComposing) return;
@@ -559,6 +735,7 @@ export default class MindMapPanel {
         render(); parent.appendChild(section);
     }
     hide = () => {
+        this.closeFlyout();
         if (this.element.hidden) return;
         this.autoOpened = false;
         this.openedByClick = false;
@@ -744,6 +921,11 @@ export default class MindMapPanel {
         this.layoutSelect.value = this.map.pageLayoutDirect || '';
         this.layoutSelect.disabled = !ready || composing || preservedLayout;
         const effectiveDirect = this.map.pageLayoutDirect || defaultDirect;
+        if (this.structureTrigger) {
+            this.structureTrigger.disabled = !ready || composing || preservedLayout;
+            this.structureThumb.innerHTML = this.structureSvg(effectiveDirect);
+            this.structureLabel.textContent = t(layoutDirectionLabelKey(effectiveDirect));
+        }
         this.layoutTiles.forEach(tile => {
             tile.classList.toggle('is-active', tile.dataset.direct === effectiveDirect);
             tile.disabled = !ready || composing || preservedLayout;
@@ -755,6 +937,12 @@ export default class MindMapPanel {
         this.levelButtons.forEach(btn => { btn.disabled = !ready || composing; });
         const themeCfg = this.map.pageTheme || {};
         const activeTheme = themeCfg.preset || 'default';
+        const activeThemeDef = THEME_PRESETS.find(d => d.id === activeTheme) || THEME_PRESETS[0];
+        if (this.themeTrigger) {
+            this.themeTrigger.disabled = !ready || composing || !!this.map.themePreserved;
+            this.themeThumb.innerHTML = this.themeSvg(activeThemeDef.id);
+            this.themeLabel.textContent = t(activeThemeDef.labelKey as any);
+        }
         this.themeCards.forEach(card => {
             card.classList.toggle('is-active', card.dataset.themeId === activeTheme);
             card.disabled = !ready || composing || !!this.map.themePreserved;
@@ -962,6 +1150,7 @@ export default class MindMapPanel {
         if (opening) this.update();
     }
     destroy() {
+        this.closeFlyout();
         if (this.updateKeywords) this.map.off('keywordHighlightsChange', this.updateKeywords);
         this.map.off('editStateChange', this.handleEditStateChange);
         this.map.off('nodeSelectClick', this.handleNodeSelectClick);
