@@ -2,6 +2,7 @@ import { Notice } from 'obsidian';
 import { t } from '../lang/helpers';
 import { styleClipboard } from './style-clipboard';
 import { copyInlineTextStyle, pasteInlineTextStyle } from './text-presets';
+import { computeSubmenuPosition } from './unified-menu';
 
 type EditorRange = {text: string; start: number; end: number};
 
@@ -300,14 +301,14 @@ export default class TextFormatMenu {
                 this.submenus[level] = sub;
                 this.submenuTriggers[level] = trigger;
                 trigger.classList.add('is-submenu-open');
+                const parentRect = parent.getBoundingClientRect();
                 const rect = trigger.getBoundingClientRect();
                 const bounds = sub.getBoundingClientRect();
                 const vw = doc.documentElement.clientWidth, vh = doc.documentElement.clientHeight;
-                let left = rect.right + 2;
-                if (left + bounds.width > vw - 4) left = Math.max(4, rect.left - bounds.width - 2);
-                const top = Math.max(4, Math.min(rect.top - 5, vh - bounds.height - 4));
-                sub.style.left = `${left}px`;
-                sub.style.top = `${top}px`;
+                const pos = computeSubmenuPosition(parentRect, rect, bounds, vw, vh, 4);
+                sub.style.left = `${pos.left}px`;
+                sub.style.top = `${pos.top}px`;
+                sub.dataset.mmSide = pos.side;
             };
             trigger.addEventListener('mousedown', e => e.preventDefault());
             trigger.addEventListener('mouseenter', open);

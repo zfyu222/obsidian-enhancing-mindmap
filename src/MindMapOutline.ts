@@ -4,6 +4,7 @@ import type MindMap from './mindmap/mindmap';
 import type INode from './mindmap/INode';
 import { t } from './lang/helpers';
 import { containsNode } from './mindmap/selection';
+import { unifyMenu } from './mindmap/unified-menu';
 
 type Label = Parameters<typeof t>[0];
 type DraftAction = 'edit' | 'child' | 'sibling';
@@ -661,9 +662,7 @@ export default class MindMapOutline {
   private menu(event: MouseEvent) {
     const node = this.selected();
     if (!node) return;
-    const menu = new Menu(this.view.app);
-    (menu as any).setUseNativeMenu?.(false);
-    (menu as any).dom?.classList?.add('mm-pane-menu');
+    const menu = unifyMenu(new Menu(this.view.app));
     if (node !== this.map.root && node !== this.scope) {
       menu.addItem(item => item.setTitle(t('Focus outline branch')).setIcon('list-tree').onClick(() => this.focusBranch(node)));
     }

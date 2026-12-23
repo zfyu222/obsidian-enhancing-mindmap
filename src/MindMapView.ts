@@ -9,6 +9,7 @@ import { extractGrafts, GraftData } from './grafts/model';
 import { extractSummaries, prepareMainMarkdown, remapParsedLines, sourceNodeContent, summaryMarkdown } from './summary/markdown';
 import { extractPageLayout, layoutMarkdown } from './mindmap/layout-config';
 import { themeMarkdown } from './mindmap/theme-config';
+import { unifyMenu } from './mindmap/unified-menu';
 import { boundariesMarkdown } from './boundaries/model';
 import {
   HoverParent,
@@ -136,15 +137,7 @@ export class MindMapView extends TextFileView implements HoverParent {
   private exportingImage = false;
 
   private applyUnifiedMenuStyle(menu: Menu) {
-    const m: any = menu;
-    if (typeof m?.setUseNativeMenu === 'function') m.setUseNativeMenu(false);
-    else if (m && typeof m === 'object') m.useNativeMenu = false;
-    m?.dom?.classList?.add('mm-pane-menu');
-    if (Array.isArray(m?.items)) {
-      for (const item of m.items) {
-        if (item?.submenu) this.applyUnifiedMenuStyle(item.submenu);
-      }
-    }
+    unifyMenu(menu);
   }
 
   showImageExportMenu(event: MouseEvent) {

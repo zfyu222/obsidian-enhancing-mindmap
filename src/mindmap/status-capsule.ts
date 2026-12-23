@@ -2,6 +2,7 @@ import { Menu } from 'obsidian';
 import { t } from '../lang/helpers';
 import type { MindMapView } from '../MindMapView';
 import type MindMap from './mindmap';
+import { unifyMenu } from './unified-menu';
 
 const ZOOM_PRESETS = [50, 75, 100, 125, 150, 200, 300, 400];
 
@@ -156,9 +157,7 @@ export default class MindMapStatusCapsule {
   private showLevelMenu(event: MouseEvent) {
     const app = (this.view as any).app;
     if (!app) return;
-    const menu = new Menu(app);
-    (menu as any).setUseNativeMenu?.(false);
-    (menu as any).dom?.classList?.add('mm-pane-menu');
+    const menu = unifyMenu(new Menu(app));
     menu.addItem(item => item.setTitle(t('Expand all node')).onClick(() => this.map.expandAllNodes()));
     menu.addItem(item => item.setTitle(t('Collapse all node')).onClick(() => this.map.collapseAllNodes()));
     menu.addSeparator();

@@ -184,6 +184,7 @@ test('MindMapView onPaneMenu deduplicates items, routes Open version history to 
     }),
     './mindmap/layout-config': loadTs('src/mindmap/layout-config.ts'),
     './mindmap/theme-config': loadTs('src/mindmap/theme-config.ts'),
+    './mindmap/unified-menu': loadTs('src/mindmap/unified-menu.ts'),
     './boundaries/model': loadTs('src/boundaries/model.ts'),
     './main': { default: class {} },
     './constants': loadTs('src/constants.ts'),
@@ -437,6 +438,7 @@ test('Unified document-level undo/redo covers fulltext edit, version restore (se
     './summary/markdown': summaryMarkdown,
     './mindmap/layout-config': layoutConfig,
     './mindmap/theme-config': themeConfig,
+    './mindmap/unified-menu': loadTs('src/mindmap/unified-menu.ts'),
     './boundaries/model': boundariesModel,
     './main': { default: class {} },
     './constants': loadTs('src/constants.ts'),
@@ -645,6 +647,7 @@ test('Right-side panels all have tooltip-free close buttons, and split-outline h
     './mindmap/node-images': { createNodeImageFile: async () => '', nodeImageMarkdown: () => '', pickLocalImageFiles: async () => [] },
     './mindmap/raw-node': { rawNodeBlocks: () => [] },
     './mindmap/selection': { containsNode: () => false },
+    './mindmap/unified-menu': loadTs('src/mindmap/unified-menu.ts'),
     './pages/serialize': { treeMarkdown: () => '' }
   }).default;
 
@@ -691,4 +694,83 @@ test('Right-side panels all have tooltip-free close buttons, and split-outline h
   const iconClose = walk(iconPanel.element, e => String(e.className).includes('mm-drawer-close'))[0];
   assert.ok(iconClose);
   assert.equal(iconClose.getAttribute('aria-label'), null);
+});
+
+test('Unified menu styles nested subMenu/submenu and places submenus cleanly beside parent without overlap', () => {
+  const { computeSubmenuPosition, unifyMenu } = loadTs('src/mindmap/unified-menu.ts');
+
+  // 1. Right-edge ellipsis menu flips submenu cleanly to the LEFT (zero overlap)
+  const leftPos = computeSubmenuPosition(
+    { left: 1200, top: 44, right: 1420, bottom: 420, width: 220, height: 376 },
+    { left: 1206, top: 210, right: 1414, bottom: 244, width: 208, height: 34 },
+    { width: 212, height: 160 },
+    1440, 900, 6
+  );
+  assert.equal(leftPos.side, 'left');
+  assert.equal(leftPos.left, 1200 - 212 - 6);
+  assert.ok(leftPos.left + 212 < 1200, 'submenu must not overlap parent menu');
+  assert.equal(leftPos.top, 204);
+
+  // 2. Left/mid menu opens submenu cleanly to the RIGHT (zero overlap)
+  const rightPos = computeSubmenuPosition(
+    { left: 120, top: 80, right: 340, bottom: 420, width: 220, height: 340 },
+    { left: 126, top: 150, right: 334, bottom: 184, width: 208, height: 34 },
+    { width: 212, height: 160 },
+    1440, 900, 6
+  );
+  assert.equal(rightPos.side, 'right');
+  assert.equal(rightPos.left, 346);
+  assert.ok(rightPos.left > 340);
+
+  // 3. unifyMenu unifies subMenu added AFTER unifyMenu (e.g. file-menu plugins) and positions beside parent
+  const makeMenuDom = (rect) => {
+    const classes = new Set(['menu']);
+    return {
+      isConnected: true,
+      style: { left: '', top: '', right: '', bottom: '' },
+      dataset: {},
+      classList: {
+        add(...cs) { cs.forEach(c => classes.add(c)); },
+        contains(c) { return classes.has(c); }
+      },
+      contains: () => false,
+      querySelector: () => null,
+      getBoundingClientRect: () => rect,
+      ownerDocument: {
+        documentElement: { clientWidth: 1440, clientHeight: 900 },
+        defaultView: { innerWidth: 1440, innerHeight: 900 }
+      }
+    };
+  };
+  const parentDom = makeMenuDom({ left: 1200, top: 44, right: 1420, bottom: 420, width: 220, height: 376 });
+  const subDom = makeMenuDom({ left: 1220, top: 200, right: 1432, bottom: 360, width: 212, height: 160 });
+  let subNative = true;
+  const subMenu = {
+    dom: subDom,
+    setUseNativeMenu(v) { subNative = v; },
+    showAtPosition() {
+      // Simulate Obsidian overlapping parent at right edge
+      subDom.style.left = '1220px';
+      subDom.style.top = '200px';
+    }
+  };
+  let rootNative = true;
+  const rootMenu = {
+    dom: parentDom,
+    items: [],
+    setUseNativeMenu(v) { rootNative = v; },
+    showAtMouseEvent() {}
+  };
+  unifyMenu(rootMenu);
+  // Simulate Obsidian core / file-menu adding "Open current note's..." submenu AFTER onPaneMenu
+  rootMenu.items.push({ subMenu, dom: null });
+  rootMenu.showAtMouseEvent({});
+  assert.equal(rootNative, false);
+  assert.equal(subNative, false);
+  assert.equal(subDom.classList.contains('mm-pane-menu'), true);
+  assert.equal(subDom.classList.contains('mm-pane-submenu'), true);
+
+  subMenu.showAtPosition({ x: 1420, y: 200 });
+  assert.equal(subDom.style.left, `${1200 - 212 - 6}px`);
+  assert.equal(subDom.dataset.mmSide, 'left');
 });

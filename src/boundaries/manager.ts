@@ -2,6 +2,7 @@ import { Menu, Notice } from 'obsidian';
 import { uuid } from '../MindMapView';
 import { t } from '../lang/helpers';
 import { BoundaryData, boundariesMarkdown } from './model';
+import { unifyMenu } from '../mindmap/unified-menu';
 
 const DEFAULT_BOUNDARY_COLOR = '#3b82f6';
 const BOUNDARY_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#64748b'];
@@ -218,9 +219,7 @@ export default class BoundaryManager {
     evt.preventDefault();
     evt.stopPropagation();
     this.select(entry.id);
-    const menu = new Menu(app);
-    (menu as any).setUseNativeMenu?.(false);
-    (menu as any).dom?.classList?.add('mm-pane-menu');
+    const menu = unifyMenu(new Menu(app));
     menu.addItem(item => item.setTitle(t('Edit boundary title')).onClick(() => this.openTitleEditor(entry, boxX + 10, boxY)));
     menu.addItem(item => item.setTitle(t(entry.style === 'solid' ? 'Dashed border' : 'Solid border'))
       .onClick(() => this.updateBoundary(entry.id, { style: entry.style === 'solid' ? 'dashed' : 'solid' })));

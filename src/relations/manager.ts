@@ -2,6 +2,7 @@ import { Menu, Notice } from 'obsidian';
 import { uuid } from '../MindMapView';
 import { t } from '../lang/helpers';
 import { RelationData, relationsMarkdown, relationCurve } from './model';
+import { unifyMenu } from '../mindmap/unified-menu';
 
 const RELATION_COLORS = ['#3b82f6', '#ef4444', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#64748b'];
 
@@ -151,9 +152,7 @@ export default class RelationManager {
         if (!app) return;
         evt.preventDefault(); evt.stopPropagation();
         this.select(link.id);
-        const menu = new Menu(app);
-        (menu as any).setUseNativeMenu?.(false);
-        (menu as any).dom?.classList?.add('mm-pane-menu');
+        const menu = unifyMenu(new Menu(app));
         menu.addItem(item => item.setTitle(t('Edit relation label')).onClick(() => this.openLabelEditor(link, mid.x, mid.y)));
         menu.addItem(item => item.setTitle(t(link.lineStyle === 'solid' ? 'Dashed line' : 'Solid line'))
             .onClick(() => this.updateLink(link.id, { lineStyle: link.lineStyle === 'solid' ? 'dashed' : 'solid' })));

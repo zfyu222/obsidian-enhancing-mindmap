@@ -1,6 +1,7 @@
 import { Menu } from 'obsidian';
 import { t } from './lang/helpers';
 import type { MindMapView } from './MindMapView';
+import { unifyMenu } from './mindmap/unified-menu';
 
 /**
  * Tencent-Docs style single-row bottom-left page bar:
@@ -248,9 +249,7 @@ export default class PageTabs {
   }
 
   private menu(id: string): Menu {
-    const menu = new Menu((this.view as any).app);
-    (menu as any).setUseNativeMenu?.(false);
-    (menu as any).dom?.classList?.add('mm-pane-menu');
+    const menu = unifyMenu(new Menu((this.view as any).app));
     menu.addItem(item => item.setTitle(t('New page')).setIcon('plus').onClick(() => this.view.addPage()));
     menu.addItem(item => item.setTitle(t('Rename page')).setIcon('pencil').onClick(() => this.startRename(id)));
     menu.addItem(item => item.setTitle(t('Delete page')).setIcon('trash').onClick(() => this.view.deletePage(id)));

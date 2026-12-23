@@ -4,6 +4,7 @@ import { t } from './lang/helpers';
 import ViewHistory from './mindmap/view-history';
 import { LAYOUT_DIRECTIONS, layoutDirectionLabelKey, normalizeLayoutDirection } from './mindmap/layout-config';
 import { THEME_PRESETS, BranchLineStyle, DEFAULT_THEME_ID } from './mindmap/theme-config';
+import { unifyMenu } from './mindmap/unified-menu';
 
 /**
  * Tencent-Docs inspired top toolbar:
@@ -233,10 +234,7 @@ export default class MindMapToolbar {
   }
 
   private createStyledMenu(app: any): Menu {
-    const menu = new Menu(app);
-    (menu as any).setUseNativeMenu?.(false);
-    (menu as any).dom?.classList?.add('mm-pane-menu');
-    return menu;
+    return unifyMenu(new Menu(app));
   }
 
   private showInsertMenu(event: MouseEvent) {
@@ -246,9 +244,6 @@ export default class MindMapToolbar {
     const target = this.map.selectNode || this.map.root;
     menu.addItem(item => item.setTitle(t('Insert icon')).setIcon('smile').onClick(() => {
       this.map.iconPanel?.open('icon');
-    }));
-    menu.addItem(item => item.setTitle(t('Emoji')).setIcon('smile').onClick(() => {
-      this.map.iconPanel?.open('emoji');
     }));
     menu.addItem(item => item.setTitle(t(target?.data.note ? 'Edit note' : 'Add note')).setIcon('file-text').onClick(() => {
       if (target) this.map.openNodeNote?.(target, 'edit');
