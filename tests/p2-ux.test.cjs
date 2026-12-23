@@ -924,3 +924,39 @@ test('enhanceInlineCodeCopy decorates inline <code> only (not <pre><code>) and c
   await new Promise(r => setTimeout(r, 10));
   assert.equal(copiedText, 'git status');
 });
+
+test('Node note popover anchors directly to the right of the note icon and never jumps far away', () => {
+  const { computeNotePopoverPosition } = loadTs('src/mindmap/NodeNotePopover.ts', {
+    obsidian: { MarkdownRenderer: { renderMarkdown: async () => {} } },
+    '../lang/helpers': { t: k => k },
+    './node-note': loadTs('src/mindmap/node-note.ts'),
+    './inline-code-copy': loadTs('src/mindmap/inline-code-copy.ts')
+  });
+
+  // 1. Standard placement: directly 8px to the right of the 21x21 note icon
+  const p1 = computeNotePopoverPosition(
+    { left: 500, top: 200, right: 521, bottom: 221, width: 21, height: 21 },
+    { width: 390, height: 220 },
+    1440, 900, 8
+  );
+  assert.equal(p1.left, 529);
+  assert.equal(p1.top, 194);
+  assert.equal(p1.maxWidth, undefined);
+
+  // 2. Moderately close to right edge (300px left on right): stays RIGHT of icon with adaptive maxWidth instead of jumping across node
+  const p2 = computeNotePopoverPosition(
+    { left: 1100, top: 200, right: 1121, bottom: 221, width: 21, height: 21 },
+    { width: 390, height: 220 },
+    1440, 900, 8
+  );
+  assert.equal(p2.left, 1129);
+  assert.equal(p2.maxWidth, 301);
+
+  // 3. Jammed at far right edge (<240px on right): flips immediately 8px to the LEFT of the icon (still right next to icon)
+  const p3 = computeNotePopoverPosition(
+    { left: 1360, top: 200, right: 1381, bottom: 221, width: 21, height: 21 },
+    { width: 390, height: 220 },
+    1440, 900, 8
+  );
+  assert.equal(p3.left, 1360 - 390 - 8);
+});

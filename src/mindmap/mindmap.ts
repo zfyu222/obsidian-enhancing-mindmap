@@ -1830,11 +1830,12 @@ export default class MindMap {
             if (targetEl.closest('.mm-node-note-btn')) {
                 evt.preventDefault();
                 evt.stopPropagation();
+                const noteBtn = targetEl.closest('.mm-node-note-btn') as HTMLElement;
                 const noteNodeEl = targetEl.closest('.mm-node');
                 const noteNode = noteNodeEl && this.getNodeById(noteNodeEl.getAttribute('data-id'));
                 if (noteNode) {
                     this.setSelectedNodes([noteNode], noteNode);
-                    this.openNodeNote(noteNode, 'preview');
+                    this.openNodeNote(noteNode, 'preview', noteBtn);
                 }
                 return;
             }
@@ -3045,12 +3046,12 @@ export default class MindMap {
         this.refresh();
         this.emit('toolbarChange');
     }
-    openNodeNote(node?: INode, mode?: NotePopoverMode) {
+    openNodeNote(node?: INode, mode?: NotePopoverMode, anchorEl?: HTMLElement) {
         const target = node || this.selectNode;
         if (!target || this.isComposing) return;
         this.finishEditingForHistory();
         if (!this.notePopover) this.notePopover = new NodeNotePopover(this);
-        this.notePopover.open(target, mode);
+        this.notePopover.open(target, mode, anchorEl);
     }
 
     deleteNodeNote(node?: INode) {
