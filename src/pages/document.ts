@@ -139,6 +139,16 @@ export class PageDocument {
     return true;
   }
 
+  /** Move a page so it ends up at `toIndex` in the final order; ids, content and the active page are untouched. */
+  move(id: string, toIndex: number): boolean {
+    const from = this.pages.findIndex(page => page.meta.id === id);
+    if (from < 0 || toIndex < 0 || toIndex >= this.pages.length || from === toIndex) return false;
+    const [page] = this.pages.splice(from, 1);
+    this.pages.splice(toIndex, 0, page);
+    this.marked = true;
+    return true;
+  }
+
   remove(id: string): PageState | undefined {
     if (this.pages.length <= 1) return undefined;
     const index = this.pages.findIndex(page => page.meta.id === id);

@@ -2,6 +2,7 @@ import { Menu } from 'obsidian';
 import { t } from './lang/helpers';
 import type { MindMapView } from './MindMapView';
 import { unifyMenu } from './mindmap/unified-menu';
+import { dropIndex } from './pages/model';
 
 /**
  * Tencent-Docs style single-row bottom-left page bar:
@@ -18,6 +19,8 @@ export default class PageTabs {
   private renaming = '';
   private resizeObserver: ResizeObserver | null = null;
   private layoutRef: any = null;
+  private dragActive = false;
+  private dragCleanup: (() => void) | null = null;
 
   constructor(private view: MindMapView, host: HTMLElement, after?: HTMLElement | null) {
     this.doc = host.ownerDocument;
@@ -171,14 +174,16 @@ export default class PageTabs {
       });
 
       tab.append(label, caret);
+      tab.addEventListener('pointerdown', event => this.beginPress(event, tab, page.meta.id));
       tab.addEventListener('click', event => {
-        if (this.renaming) return;
+        if (this.renaming || this.dragActive) return;
         if (isActive) this.menu(page.meta.id).showAtMouseEvent(event);
         else this.view.setActivePage(page.meta.id);
       });
       tab.addEventListener('dblclick', event => { event.preventDefault(); this.startRename(page.meta.id); });
       tab.addEventListener('contextmenu', event => {
         event.preventDefault();
+        if (this.dragActive) return;
         this.menu(page.meta.id).showAtMouseEvent(event);
       });
       this.list.appendChild(tab);
@@ -194,6 +199,80 @@ export default class PageTabs {
     this.element.appendChild(controls);
 
     setTimeout(() => this.updateScroll(), 0);
+  }
+
+  /**
+   * Drag a tab sideways to reorder pages. Mouse drags start after a few pixels; touch/pen needs a
+   * short press so horizontal swipes still scroll the tab strip.
+   */
+  private beginPress(event: PointerEvent, tab: HTMLElement, id: string) {
+    if (event.button !== 0 || this.renaming || this.view.pages.length < 2) return;
+    if ((event.target as Element)?.closest('.mm-page-tab-caret')) return;
+    const win = this.doc.defaultView;
+    if (!win) return;
+    this.dragCleanup?.();
+    const touch = event.pointerType !== 'mouse';
+    const startX = event.clientX, startY = event.clientY, pointerId = event.pointerId;
+    const tabs = () => Array.from(this.list.querySelectorAll<HTMLElement>('.mm-page-tab'));
+    let dragging = false, insertAt = -1, timer = 0;
+    const clearMarks = () => tabs().forEach(el => el.classList.remove('is-drop-before', 'is-drop-after'));
+    const blockTouch = (e: TouchEvent) => { if (e.cancelable) e.preventDefault(); };
+    const begin = () => {
+      dragging = true;
+      this.dragActive = true;
+      tab.classList.add('is-dragging');
+      this.element.classList.add('is-reordering');
+      win.addEventListener('touchmove', blockTouch, { passive: false });
+    };
+    const slotAt = (x: number) => {
+      const list = tabs();
+      for (let i = 0; i < list.length; i++) {
+        const rect = list[i].getBoundingClientRect();
+        if (x < rect.left + rect.width / 2) return i;
+      }
+      return list.length;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return;
+      if (!dragging) {
+        const moved = Math.hypot(e.clientX - startX, e.clientY - startY);
+        if (touch) { if (moved > 8) finish(false); return; }
+        if (moved < 5) return;
+        begin();
+      }
+      e.preventDefault();
+      const bounds = this.list.getBoundingClientRect();
+      if (e.clientX < bounds.left + 28) this.list.scrollLeft -= 14;
+      else if (e.clientX > bounds.right - 28) this.list.scrollLeft += 14;
+      insertAt = slotAt(e.clientX);
+      clearMarks();
+      const list = tabs();
+      if (insertAt < list.length) list[insertAt].classList.add('is-drop-before');
+      else list[list.length - 1]?.classList.add('is-drop-after');
+    };
+    const onUp = (e: PointerEvent) => { if (e.pointerId === pointerId) finish(e.type === 'pointerup'); };
+    const finish = (commit: boolean) => {
+      win.clearTimeout(timer);
+      win.removeEventListener('pointermove', onMove, true);
+      win.removeEventListener('pointerup', onUp, true);
+      win.removeEventListener('pointercancel', onUp, true);
+      win.removeEventListener('touchmove', blockTouch);
+      this.dragCleanup = null;
+      clearMarks();
+      tab.classList.remove('is-dragging');
+      this.element.classList.remove('is-reordering');
+      if (!dragging) return;
+      // Swallow the click/contextmenu that follows the release of a drag.
+      win.setTimeout(() => { this.dragActive = false; }, 0);
+      if (!commit || insertAt < 0) return;
+      const from = this.view.pages.findIndex(page => page.meta.id === id);
+      if (from >= 0) this.view.movePage(id, dropIndex(from, insertAt));
+    };
+    this.dragCleanup = () => finish(false);
+    win.addEventListener('pointermove', onMove, true);
+    win.addEventListener('pointerup', onUp, true);
+    win.addEventListener('pointercancel', onUp, true);
+    if (touch) timer = win.setTimeout(begin, 350);
   }
 
   private toggleAllPopover() {
@@ -309,6 +388,7 @@ export default class PageTabs {
   }
 
   destroy() {
+    this.dragCleanup?.();
     this.closeAllPopover();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;

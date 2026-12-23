@@ -2797,3 +2797,10 @@ div.workspace-leaf-content[data-type="mindmap"] .livesync-status {
   color: var(--text-normal); box-shadow: none; cursor: pointer;
 }
 .mm-panel-note-actions button:hover:not(:disabled) { background: var(--background-modifier-hover); }
+
+/* Drag a page tab sideways to reorder it */
+.mm-pages button.mm-page-tab { touch-action: pan-x; }
+.mm-pages.is-reordering, .mm-pages.is-reordering button.mm-page-tab { cursor: grabbing; }
+.mm-pages button.mm-page-tab.is-dragging { opacity: 0.5; }
+.mm-pages button.mm-page-tab.is-drop-before { box-shadow: inset 3px 0 0 var(--interactive-accent); }
+.mm-pages button.mm-page-tab.is-drop-after { box-shadow: inset -3px 0 0 var(--interactive-accent); }

@@ -658,6 +658,19 @@ export class MindMapView extends TextFileView implements HoverParent {
     this.toolbar?.update();
   }
 
+  /** Reorder a page tab; `toIndex` is the final position. One undo step, saved like rename/delete. */
+  movePage(id: string, toIndex: number) {
+    if (!this.pageDocument) return;
+    const from = this.pages.findIndex(page => page.meta.id === id);
+    if (from < 0 || from === toIndex || toIndex < 0 || toIndex >= this.pages.length) return;
+    this.commitDraft();
+    const beforeSnapshot = this.currentDocumentSnapshot();
+    if (!this.pageDocument.move(id, toIndex)) return;
+    this.pushDocumentUndo(beforeSnapshot);
+    this.pageTabs?.render();
+    this.saveDocument(false);
+  }
+
   deletePage(id: string) {
     if (!this.pageDocument) return;
     if (this.pages.length <= 1) {

@@ -108,3 +108,8 @@ export function composePage(tree: string, relations: string, summaries: string, 
 export function composeSinglePage(tree: string, relations: string, grafts: string, summaries: string, layout = '', boundaries = '', theme = ''): string {
   return [tree.trim(), relations.trim(), grafts.trim(), summaries.trim(), layout.trim(), boundaries.trim(), theme.trim()].filter(Boolean).join('\n\n');
 }
+
+/** Final index after dragging a page to the insertion slot insertAt (0..count, slot i = before page i). */
+export function dropIndex(from: number, insertAt: number): number {
+  return insertAt > from ? insertAt - 1 : insertAt;
+}

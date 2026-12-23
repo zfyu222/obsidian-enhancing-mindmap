@@ -109,3 +109,14 @@ test('compose helpers keep section order and skip empty metadata',()=>{
  assert.equal(model.composeSinglePage('# A','R','G','S'),'# A\n\nR\n\nG\n\nS');
  assert.equal(model.composeSinglePage('# A','','',''),'# A');
 });
+
+test('dragging a page tab maps the insertion slot to its final index',()=>{
+ const order=['a','b','c','d'];
+ const move=(from,slot)=>{const next=order.slice(),[item]=next.splice(from,1);next.splice(model.dropIndex(from,slot),0,item);return next.join('');};
+ assert.equal(move(0,3),'bcad');
+ assert.equal(move(0,4),'bcda');
+ assert.equal(move(3,0),'dabc');
+ assert.equal(move(2,1),'acbd');
+ assert.equal(model.dropIndex(1,1),1);
+ assert.equal(model.dropIndex(1,2),1);
+});
