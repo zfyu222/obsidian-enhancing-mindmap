@@ -1,13 +1,14 @@
 import { Command } from "./Cmds";
 class History {
     
-    limit:number = 50;
+    limit:number = 100;
     undos:Command[] = [];
     redos:Command[] = [];
     saveCommand:Command = null;
+    transition: 'none' | 'execute' | 'undo' | 'redo' = 'none';
 
     constructor(limit?:number) {
-        this.limit = limit || 50;     
+        this.limit = limit || 100;     
     }
 
     decorate?: (command: any) => any;
@@ -15,7 +16,14 @@ class History {
 
     execute(command:Command) {
         if (this.decorate) command = this.decorate(command);
-        if (command.execute()){
+        let ok = false;
+        this.transition = 'execute';
+        try {
+            ok = !!command.execute();
+        } finally {
+            this.transition = 'none';
+        }
+        if (ok){
             this.clearRedo();
             this.onExecute?.();
             var length = this.undos.length;
@@ -31,7 +39,12 @@ class History {
         if(this.canUndo()) {
             var command = this.undos.pop();
             this.redos.push(command);
-            command.undo();
+            this.transition = 'undo';
+            try {
+                command.undo();
+            } finally {
+                this.transition = 'none';
+            }
             this.change(command);
         }
     }
@@ -44,7 +57,12 @@ class History {
         if (this.canRedo()) {
             var command = this.redos.pop()
             this.undos.push(command);
-            command.redo();
+            this.transition = 'redo';
+            try {
+                command.redo();
+            } finally {
+                this.transition = 'none';
+            }
             this.change(command)
         }
     }

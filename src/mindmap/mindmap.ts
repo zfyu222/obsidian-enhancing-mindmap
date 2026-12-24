@@ -549,7 +549,9 @@ export default class MindMap {
         const target = e.target as HTMLElement;
         const key = e.key.toLowerCase();
         const mod = e.ctrlKey || e.metaKey;
-        const historyKey = mod && !e.altKey && (key === 'z' || (key === 'y' && !e.shiftKey));
+        const isZ = key === 'z' || e.code === 'KeyZ';
+        const isY = key === 'y' || e.code === 'KeyY';
+        const historyKey = mod && !e.altKey && (isZ || (isY && !e.shiftKey));
         const findKey = mod && !e.altKey && !e.shiftKey && (key === 'f' || key === 'h' || e.code === 'KeyF' || e.code === 'KeyH');
         const globalMapKey = findKey ||
             (mod && !e.altKey && e.shiftKey && key === 'f') ||
@@ -605,7 +607,7 @@ export default class MindMap {
         }
         if (historyKey) {
             consume();
-            if (key === 'y' || e.shiftKey) this.redo();
+            if (isY || e.shiftKey) this.redo();
             else this.undo();
             return;
         }

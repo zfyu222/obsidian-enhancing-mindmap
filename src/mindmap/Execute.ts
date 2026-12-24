@@ -42,7 +42,7 @@ interface DataProps {
 };
 
 export default class Exec{
-    history:History = new History(50);
+    history:History = new History(100);
     execute(name:string,data?:DataProps){
         var l_return = null;
         switch(name){
