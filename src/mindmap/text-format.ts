@@ -389,6 +389,15 @@ export default class TextFormatMenu {
                 !roots.length || roots.some((n: any) => !n.parent && !n.data.summaryRoot));
             action(t('Paste node'), () => void this.map.pasteFromClipboard());
             if (targets.length === 1) {
+                action(t('Paste text only'), () => void this.map.pastePlainTextFromClipboard?.(node));
+            }
+            if (targets.length === 1) {
+                const clickedImg = ((event.target as Element)?.closest?.('.mm-img-wrap')?.querySelector('img') ||
+                    node.contentEl?.querySelector?.('.mm-img-wrap > img')) as HTMLImageElement | null;
+                if (clickedImg && this.map.openImageLightbox) {
+                    separator();
+                    action(t('View image'), () => this.map.openImageLightbox(clickedImg));
+                }
                 separator();
                 action(t('Add child'), () => {
                     if (!node.isExpand) node.expand();

@@ -229,3 +229,136 @@ test('INode getDomBox includes edit image strip size and constrains default imag
   assert.equal(viewBox.width, 260);
   assert.equal(viewBox.height, 40);
 });
+
+test('extractPlainPasteText and appendPlainTextToNode strip internal JSON/styles and append cleanly without splitting Markdown', () => {
+  const clipboard = load('src/mindmap/clipboard.ts', { './selection': selection });
+  const internalJson = JSON.stringify({
+    type: 'copyNode',
+    text: [
+      { id: '1', pid: null, text: 'Styled Parent', stylePreset: '重点', nodeStyle: { color: '#ff0000' } },
+      { id: '2', pid: '1', text: 'Child Item' }
+    ]
+  });
+  assert.equal(
+    nodeImages.extractPlainPasteText(internalJson, clipboard.parseSubtree),
+    'Styled Parent\nChild Item'
+  );
+
+  // Markdown structure stays as raw plain text instead of splitting into child nodes
+  const md = '# Heading\n- bullet 1\n- bullet 2\n';
+  assert.equal(nodeImages.extractPlainPasteText(md, clipboard.parseSubtree), '# Heading\n- bullet 1\n- bullet 2');
+
+  // Empty node sets directly; existing image node appends text below image
+  assert.equal(nodeImages.appendPlainTextToNode('', 'Plain text'), 'Plain text');
+  assert.equal(
+    nodeImages.appendPlainTextToNode('![[Assets/pic.png|260]]', '补充说明'),
+    '![[Assets/pic.png|260]]\n补充说明'
+  );
+});
+
+test('ImageLightbox scales, navigates prev/next images, and closes on Escape', () => {
+  const lightboxMod = load('src/mindmap/image-lightbox.ts', { '../lang/helpers': { t: k => k } });
+  assert.equal(lightboxMod.clampLightboxScale(0.1), 0.25);
+  assert.equal(lightboxMod.clampLightboxScale(9), 4);
+  assert.equal(lightboxMod.stepLightboxIndex(0, -1, 3), 0);
+  assert.equal(lightboxMod.stepLightboxIndex(0, 1, 3), 1);
+  assert.equal(lightboxMod.stepLightboxIndex(2, 1, 3), 2);
+
+  const listeners = {};
+  const makeEl = tag => {
+    const el = {
+      tag,
+      className: '',
+      hidden: false,
+      src: '',
+      alt: '',
+      textContent: '',
+      innerHTML: '',
+      title: '',
+      style: {},
+      children: [],
+      classList: { _s: new Set(), add(c) { this._s.add(c); }, remove(c) { this._s.delete(c); }, toggle(c, v) { v ? this._s.add(c) : this._s.delete(c); } },
+      setAttribute() {},
+      append(...nodes) { this.children.push(...nodes); },
+      appendChild(n) { this.children.push(n); },
+      addEventListener(type, fn) { (el._ev || (el._ev = {}))[type] = fn; },
+      remove() { el._removed = true; }
+    };
+    return el;
+  };
+  const doc = {
+    body: makeEl('body'),
+    defaultView: {
+      addEventListener(type, fn) { listeners[type] = fn; },
+      removeEventListener(type) { delete listeners[type]; }
+    },
+    createElement: makeEl,
+    addEventListener() {},
+    removeEventListener() {}
+  };
+
+  const Lightbox = lightboxMod.default;
+  const lb = new Lightbox(doc);
+  lb.open([{ src: 'app://img-1.png', alt: 'One' }, { src: 'app://img-2.png', alt: 'Two' }], 0);
+  assert.equal(lb.isOpen, true);
+  assert.equal(doc.body.children.length, 1);
+
+  // Navigate to second image via ArrowRight
+  listeners.keydown({ key: 'ArrowRight', preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} });
+  const stage = doc.body.children[0].children[0];
+  const img = stage.children[0];
+  assert.equal(img.src, 'app://img-2.png');
+
+  // Zoom via '+' and close via Escape
+  listeners.keydown({ key: '+', preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} });
+  assert.ok(img.style.transform.includes('scale(1.25)'));
+  listeners.keydown({ key: 'Escape', preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} });
+  assert.equal(lb.isOpen, false);
+});
+
+test('MindMap pastePlainTextFromClipboard pastes only plain text into target node and ignores images', async () => {
+  const clipboard = load('src/mindmap/clipboard.ts', { './selection': selection });
+  const origNav = global.navigator;
+  const module = { exports: {} };
+  const code = ts.transpileModule(fs.readFileSync('src/mindmap/mindmap.ts', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 }
+  }).outputText;
+  const deps = {
+    './layout-config': layoutConfig,
+    './drag-drop': dragDrop,
+    './node-images': nodeImages,
+    './image-lightbox': { default: class {} },
+    './clipboard': clipboard,
+    './selection': selection,
+    'obsidian': { Notice: class {}, Platform: { isDesktop: true } },
+    'src/lang/helpers': { t: x => x }
+  };
+  vm.runInNewContext(code, {
+    module,
+    exports: module.exports,
+    require: id => deps[id] || {},
+    navigator: { clipboard: { readText: async () => '# 标题\n- 条目一\n- 条目二' } },
+    console, setTimeout, clearTimeout
+  });
+  const MindMap = module.exports.default;
+  const map = Object.create(MindMap.prototype);
+  const executed = [];
+  const target = {
+    data: { id: 'n1', text: '![[Assets/pic.png]]', isEdit: false },
+    getId() { return 'n1'; }
+  };
+  Object.assign(map, {
+    selectNode: target,
+    root: target,
+    getNodeById: id => id === 'n1' ? target : null,
+    canPasteTo: () => true,
+    finishEditingForHistory() {},
+    execute(name, data) { executed.push({ name, data }); }
+  });
+
+  await map.pastePlainTextFromClipboard(target);
+  assert.equal(executed.length, 1);
+  assert.equal(executed[0].name, 'changeNodeText');
+  assert.equal(executed[0].data.text, '![[Assets/pic.png]]\n# 标题\n- 条目一\n- 条目二');
+  void origNav;
+});

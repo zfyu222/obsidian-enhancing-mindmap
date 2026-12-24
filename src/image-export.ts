@@ -102,7 +102,7 @@ export function imageSnapshot(map: any, options?: { nodes?: any[] }) {
   }
   clone.querySelectorAll('.mm-node-select, .mm-edit-node, .mm-search-match, .mm-search-current').forEach(el =>
     el.classList.remove('mm-node-select', 'mm-edit-node', 'mm-search-match', 'mm-search-current'));
-  clone.querySelectorAll('.mm-node-resize, .mm-img-resize-handle, .mm-img-size-badge, .mm-node-menu, .mm-node-layout-indicate, .mm-selection-rectangle, .mm-drag-preview, .mm-graft-bar').forEach(el => el.remove());
+  clone.querySelectorAll('.mm-node-resize, .mm-img-resize-handle, .mm-img-zoom-btn, .mm-img-size-badge, .mm-node-menu, .mm-node-layout-indicate, .mm-selection-rectangle, .mm-drag-preview, .mm-graft-bar').forEach(el => el.remove());
   crop.appendChild(clone);
   host.appendChild(crop);
   map.containerEL.appendChild(host);

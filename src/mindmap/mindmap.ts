@@ -3,7 +3,8 @@ import StyleNodes, { ChangeNodeStyle } from './StyleNodes';
 import { SetLayoutDirect, SetNodesExpansion, SetLevelExpansion, SetPageTheme } from './Cmds';
 import { LayoutDirection, normalizeLayoutDirection } from './layout-config';
 import { classifyDirectNodeDrop, computeDragPreviewGeometry, DragCandidate, DropType, resolveDropTarget } from './drag-drop';
-import { clampImageWidth, extractClipboardImages, setMarkdownImageWidth } from './node-images';
+import { appendPlainTextToNode, clampImageWidth, extractClipboardImages, extractPlainPasteText, setMarkdownImageWidth } from './node-images';
+import ImageLightbox, { LightboxImageItem } from './image-lightbox';
 import { PageThemeConfig, normalizePageTheme, THEME_PRESETS, DEFAULT_THEME_ID } from './theme-config';
 import INode, { INodeData } from './INode'
 import SummaryManager from '../summary/manager'
@@ -452,6 +453,8 @@ export default class MindMap {
     removeEvent() {
         this.endNodeResize();
         this.endImageResize();
+        this._imageLightbox?.destroy();
+        this._imageLightbox = undefined;
         this.endEditorDrag();
         this.appEl.removeEventListener('click', this.appClickFn);
         this.appEl.removeEventListener('contextmenu', this.appContextMenu, true);
@@ -1824,6 +1827,15 @@ export default class MindMap {
         if (targetEl) {
             if (targetEl.closest('.copy-code-button, .mm-inline-code-copy-btn')) return;
 
+            const zoomBtn = targetEl.closest('.mm-img-zoom-btn') as HTMLElement | null;
+            if (zoomBtn) {
+                evt.preventDefault();
+                evt.stopPropagation();
+                const img = zoomBtn.closest('.mm-img-wrap')?.querySelector('img') as HTMLImageElement | null;
+                if (img) this.openImageLightbox(img);
+                return;
+            }
+
             if (targetEl.closest('.mm-node-add-btn')) {
                 evt.preventDefault();
                 evt.stopPropagation();
@@ -1949,7 +1961,7 @@ export default class MindMap {
     }
 
     appDragstart(evt: DragEvent) {
-        if (this._nodeResize || this._imageResize || (evt.target as HTMLElement)?.closest?.('.mm-node-resize, .mm-img-resize-handle, .mm-node-note-btn')) { evt.preventDefault(); return; }
+        if (this._nodeResize || this._imageResize || (evt.target as HTMLElement)?.closest?.('.mm-node-resize, .mm-img-resize-handle, .mm-img-zoom-btn, .mm-node-note-btn')) { evt.preventDefault(); return; }
         if (this.isNodeEditorTarget(evt.target)) return;
         const element = (evt.target as HTMLElement)?.closest('.mm-node');
         if (!element) return;
@@ -2371,6 +2383,33 @@ export default class MindMap {
     }
 
     private _nodeResize?: {node: INode; x: number; width: number; value: number; scale: number; direction: number; left: number};
+    private _imageLightbox?: ImageLightbox;
+
+    openImageLightbox(targetImg: HTMLImageElement | LightboxImageItem) {
+        if (!targetImg) return;
+        const doc = this.contentEL?.ownerDocument || document;
+        if (!this._imageLightbox) this._imageLightbox = new ImageLightbox(doc);
+        const imgs = Array.from(this.contentEL?.querySelectorAll?.('.mm-img-wrap > img, .mm-edit-img-item > img') || [])
+            .filter((img: any) => !img.closest?.('.markdown-embed') && img.src) as HTMLImageElement[];
+        const items: LightboxImageItem[] = [];
+        let startIndex = -1;
+        imgs.forEach((img) => {
+            if (img === targetImg) startIndex = items.length;
+            items.push({ src: img.src, alt: img.alt || '' });
+        });
+        if (startIndex < 0) {
+            const targetSrc = (targetImg as any).src || '';
+            if (!targetSrc) return;
+            const bySrc = items.findIndex(item => item.src === targetSrc);
+            if (bySrc >= 0) {
+                startIndex = bySrc;
+            } else {
+                startIndex = items.length;
+                items.push({ src: targetSrc, alt: (targetImg as any).alt || '' });
+            }
+        }
+        this._imageLightbox.open(items, startIndex);
+    }
     private _imageResize?: {node: INode; img: HTMLImageElement; wrap: HTMLElement; badge: HTMLElement | null; index: number; startX: number; startWidth: number; value: number; scale: number; origStyleWidth: string; origMaxWidth: string};
     private endImageResize(commit = false) {
         const drag = this._imageResize;
@@ -2520,7 +2559,7 @@ export default class MindMap {
         }
         const target = evt.target as HTMLElement;
         this._pendingNodeClick = undefined;
-        if (target.closest('.mm-node-menu, .mm-node-bar, .mm-node-note-btn, .mm-node-add-btn, .mm-node-icons, .copy-code-button, .mm-inline-code-copy-btn, a, input, textarea, [contenteditable="true"]')) return;
+        if (target.closest('.mm-node-menu, .mm-node-bar, .mm-node-note-btn, .mm-node-add-btn, .mm-node-icons, .mm-img-zoom-btn, .copy-code-button, .mm-inline-code-copy-btn, a, input, textarea, [contenteditable="true"]')) return;
         if (evt.button === 2) {
             const content = target.closest('.mm-node-content');
             const selection = content?.ownerDocument?.defaultView?.getSelection();
@@ -2617,7 +2656,7 @@ export default class MindMap {
         // Only right-button dragging (_panMoved) should suppress the context menu.
         if (this._panning) this._panning = false;
         const target = evt.target as Element;
-        const onNode = !!(target?.closest?.('.mm-node') && !target.closest?.('.mm-node-bar, .mm-node-note-btn, .mm-node-resize, .mm-img-resize-handle'));
+        const onNode = !!(target?.closest?.('.mm-node') && !target.closest?.('.mm-node-bar, .mm-node-note-btn, .mm-node-resize, .mm-img-resize-handle, .mm-img-zoom-btn'));
         if (!this.isNodeEditorTarget(evt.target) && !onNode) { this.textFormatMenu?.close(); return; }
         if (!this.textFormatMenu) this.textFormatMenu = new TextFormatMenu(this);
         if (this.textFormatMenu.show(evt)) {
@@ -2644,6 +2683,13 @@ export default class MindMap {
                         this.execute('changeNodeText', { node: source, oldText: source.data.text, text: nextText });
                     }
                 }
+                return;
+            }
+            const clickedImg = evt.target.closest('.mm-img-wrap > img') as HTMLImageElement | null;
+            if (clickedImg) {
+                evt.preventDefault();
+                evt.stopPropagation();
+                this.openImageLightbox(clickedImg);
                 return;
             }
             if (evt.target.hasClass('mm-node-bar') || evt.target.closest('.mm-node-note-btn')) {
@@ -4089,6 +4135,41 @@ export default class MindMap {
                 } catch (_) { text = await clipboard.readText(); }
             } else text = await clipboard.readText();
             await this.pasteContent(text, images, target);
+        } catch (_) {
+            new Notice('Unable to paste clipboard content into the mind map.');
+        }
+    }
+
+    async pastePlainTextFromClipboard(targetNode?: INode): Promise<void> {
+        const target = targetNode || this.selectNode || this.root;
+        if (!target || this.getNodeById(target.getId()) !== target) return;
+        this.finishEditingForHistory();
+        if (!this.canPasteTo(target)) return;
+        try {
+            let rawText = '';
+            const clipboard = navigator.clipboard as typeof navigator.clipboard & {
+                read?: () => Promise<Array<{ types: string[]; getType(type: string): Promise<Blob> }>>;
+            };
+            if (typeof clipboard?.readText === 'function') {
+                rawText = await clipboard.readText();
+            } else if (typeof clipboard?.read === 'function') {
+                for (const item of await clipboard.read()) {
+                    if (item.types.includes('text/plain')) {
+                        rawText += await (await item.getType('text/plain')).text();
+                    }
+                }
+            }
+            const plain = extractPlainPasteText(rawText, parseSubtree);
+            if (!plain) {
+                new Notice(t('Clipboard has no text'));
+                return;
+            }
+            if (!this.canPasteTo(target)) return;
+            const source = this.grafts?.original(target) || target;
+            const nextText = appendPlainTextToNode(source.data.text, plain);
+            if (nextText !== source.data.text) {
+                this.execute('changeNodeText', { node: source, oldText: source.data.text, text: nextText });
+            }
         } catch (_) {
             new Notice('Unable to paste clipboard content into the mind map.');
         }

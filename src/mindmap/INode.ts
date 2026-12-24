@@ -312,6 +312,12 @@ export default class Node {
                 };
                 img.onload = onLoad;
                 img.onerror = onLoad;
+                img.title = t('View image');
+                img.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
+                img.addEventListener('click', e => {
+                    e.preventDefault(); e.stopPropagation();
+                    this.mindmap?.openImageLightbox?.(img);
+                });
                 item.appendChild(img);
             } else {
                 const fallback = doc.createElement('span');
@@ -430,6 +436,17 @@ export default class Node {
                 }
             }
             wrap.dataset.mmImgIndex = String(idx);
+            if (!wrap.querySelector('.mm-img-zoom-btn')) {
+                const zoomBtn = doc.createElement('button');
+                zoomBtn.type = 'button';
+                zoomBtn.className = 'mm-img-zoom-btn';
+                zoomBtn.title = t('View image');
+                zoomBtn.setAttribute('aria-label', t('View image'));
+                zoomBtn.innerHTML =
+                    '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+                    '<path d="M12.5 3.5H16.5V7.5M16.5 3.5L11.5 8.5M7.5 16.5H3.5V12.5M3.5 16.5L8.5 11.5"/></svg>';
+                wrap.appendChild(zoomBtn);
+            }
             if (!wrap.querySelector('.mm-img-resize-handle')) {
                 const handle = doc.createElement('span');
                 handle.className = 'mm-img-resize-handle';

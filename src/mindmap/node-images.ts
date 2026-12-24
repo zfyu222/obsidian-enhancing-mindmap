@@ -232,3 +232,36 @@ export function extractClipboardImages(data: DataTransfer | null | undefined): F
   }
   return result;
 }
+
+/**
+ * Extract pure plain text for "Paste text only":
+ * - Unwraps internal mindmap subtree JSON into plain node lines (stripping styles/icons/notes/tree).
+ * - Preserves raw Markdown text as a single block without splitting into child nodes.
+ */
+export function extractPlainPasteText(
+  rawText: string,
+  parseSubtreeFn?: (raw: string, idFn: () => string) => Array<{ text?: string }> | null
+): string {
+  const source = String(rawText || '');
+  if (!source.trim()) return '';
+  if (typeof parseSubtreeFn === 'function') {
+    let seq = 0;
+    const parsed = parseSubtreeFn(source, () => `plain-${++seq}`);
+    if (parsed && typeof parsed.length === 'number' && parsed.length > 0) {
+      return Array.from(parsed)
+        .map(item => String(item?.text || '').replace(/\r\n?/g, '\n').trim())
+        .filter(Boolean)
+        .join('\n');
+    }
+  }
+  return source.replace(/\r\n?/g, '\n').replace(/^\n+|\n+$/g, '');
+}
+
+/** Append plain text directly into an existing node (or set it if the node is empty). */
+export function appendPlainTextToNode(existingText: string, plainText: string): string {
+  const incoming = String(plainText || '').replace(/\r\n?/g, '\n').replace(/^\n+|\n+$/g, '');
+  if (!incoming) return existingText;
+  const current = String(existingText || '');
+  if (!current.trim()) return incoming;
+  return `${current.replace(/\n+$/, '')}\n${incoming}`;
+}
