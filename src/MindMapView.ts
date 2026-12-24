@@ -6,7 +6,7 @@ import MindMapPanel from './MindMapPanel';
 import { SearchNavigation } from './search/navigation';
 import { extractRelations, relationsMarkdown } from './relations/model';
 import { extractGrafts, GraftData } from './grafts/model';
-import { extractSummaries, prepareMainMarkdown, remapParsedLines, sourceNodeContent, summaryMarkdown } from './summary/markdown';
+import { extractSummaries, findDroppedStructuralLines, prepareMainMarkdown, remapParsedLines, sourceNodeContent, summaryMarkdown } from './summary/markdown';
 import { extractPageLayout, layoutMarkdown } from './mindmap/layout-config';
 import { themeMarkdown } from './mindmap/theme-config';
 import { unifyMenu } from './mindmap/unified-menu';
@@ -487,7 +487,8 @@ export class MindMapView extends TextFileView implements HoverParent {
           return { ok: false, error: t('Outline text cannot be empty') };
         }
         // Validate active page tree before replacing state.
-        this.mdToData(nextDoc.active().tree);
+        const dropError = this.validateParsedTree(nextDoc.active().tree);
+        if (dropError) return { ok: false, error: dropError };
         this.pushDocumentUndo(beforeSnapshot);
         if (hasFrontMatter) this.yamlString = fmMatch[0].trimEnd() + '\n\n';
         this.graftDocument = nextGrafts;
@@ -505,7 +506,8 @@ export class MindMapView extends TextFileView implements HoverParent {
       const nextTree = summaries.main.trim();
       if (!nextTree) return { ok: false, error: t('Outline text cannot be empty') };
       // Validate before replacing the live page.
-      this.mdToData(nextTree);
+      const dropError = this.validateParsedTree(nextTree);
+      if (dropError) return { ok: false, error: dropError };
       const page = this.activePage();
       if (!page) return { ok: false, error: t('Save fail') };
       this.pushDocumentUndo(beforeSnapshot);
@@ -528,6 +530,15 @@ export class MindMapView extends TextFileView implements HoverParent {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
+  }
+
+  private validateParsedTree(tree: string): string | null {
+    const parsed = this.mdToData(tree, true);
+    if (typeof findDroppedStructuralLines !== 'function') return null;
+    const dropped = findDroppedStructuralLines(tree.replace(/\r\n/g, '\n'), parsed);
+    if (!dropped.length) return null;
+    const preview = dropped.slice(0, 5).map(n => `L${n + 1}`).join(', ') + (dropped.length > 5 ? ` (+${dropped.length - 5})` : '');
+    return `${t('Unparsed outline lines')} (${preview})`;
   }
 
   /** Text being edited is a draft until committed; page switches must keep it. */

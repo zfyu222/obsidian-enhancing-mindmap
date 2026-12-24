@@ -118,17 +118,29 @@ export function prepareMainMarkdown(source: string) {
     const styles = new Map<number, {name?: string; overrides?: any}>();
     const icons = new Map<number, NodeIconEntry[]>();
     const emptyItems = new Set<number>();
+    const structuralLines: number[] = [];
     const original = source.split('\n');
     const { rawTexts, rawLines } = extractMainRawBlocks(original);
     const { notes, noteLines } = extractMainNotes(original, rawLines);
     const hiddenLines = new Set<number>([...rawLines, ...noteLines]);
-    let fence = '';
+    let fence: { char: string; len: number } | null = null;
+    const nextFenceState = (line: string, current: { char: string; len: number } | null) => {
+        if (!current) {
+            const open = /^\s*(`{3,}|~{3,})/.exec(line);
+            return open ? { char: open[1][0], len: open[1].length } : null;
+        }
+        const close = new RegExp(`^\\s*${current.char}{${current.len},}\\s*$`);
+        return close.test(line) ? null : current;
+    };
+    const isThematicBreak = (line: string) => /^\s*(?:[-*_]\s*){3,}$/.test(line);
     const lines = original.map((line, index) => {
         if (hiddenLines.has(index)) return '';
-        const delimiter = /^\s*(`{3,}|~{3,})/.exec(line);
-        if (delimiter) { if (!fence) fence = delimiter[1][0]; else if (delimiter[1][0] === fence) fence = ''; }
-        if (fence || delimiter) return line;
-        const structural = /^(?:#{1,6}(?:\s|$)|\s*(?:[-*+]|\d+\.)(?:\s|$))/.test(line);
+        const nextFence = nextFenceState(line, fence);
+        const inFence = !!fence || !!nextFence;
+        fence = nextFence;
+        if (inFence) return line;
+        const structural = !isThematicBreak(line) && /^(?:#{1,6}(?:\s|$)|\s*(?:[-*+]|\d+\.)(?:\s|$))/.test(line);
+        if (structural) structuralLines.push(index);
         const styled = structural ? readStyleMarker(line) : {text: line};
         if (styled.name || styled.overrides) styles.set(index, {name: styled.name, overrides: styled.overrides});
         const iconParsed = structural && typeof readIconsMarker === 'function' ? readIconsMarker(styled.text) : { text: styled.text };
@@ -139,16 +151,43 @@ export function prepareMainMarkdown(source: string) {
         if (/^(?:#{1,6}|\s*[-*+])\s*$/.test(marker.text)) emptyItems.add(index);
         return marker.text;
     });
-    // Drop raw/note lines from the Markmap parser input so blank lines or inner Markdown
-    // syntax cannot detach or spawn child nodes, while keeping lineMap to restore indices.
+    // Drop raw/note lines and collapse consecutive blank lines outside code fences from the
+    // Markmap parser input so Remarkable's legacy two-blank-lines rule cannot terminate lists
+    // and swallow nested subtrees, while keeping `lines` intact and `lineMap` aligned.
     const parserLines: string[] = [];
     const lineMap: number[] = [];
+    let parserFence: { char: string; len: number } | null = null;
+    let prevBlank = false;
     lines.forEach((line, index) => {
         if (hiddenLines.has(index)) return;
+        const nextFence = nextFenceState(line, parserFence);
+        const inFence = !!parserFence || !!nextFence;
+        parserFence = nextFence;
+        if (!inFence && !line.trim()) {
+            if (prevBlank) return;
+            prevBlank = true;
+        } else {
+            prevBlank = false;
+        }
         lineMap.push(index);
         parserLines.push(emptyItems.has(index) ? line + ' \u200b' : line);
     });
-    return { styles, icons, notes, noteLines: hiddenLines, rawTexts, rawLines, rawFlags, lineMap, text: parserLines.join('\n'), lines, markers };
+    return { styles, icons, notes, noteLines: hiddenLines, rawTexts, rawLines, rawFlags, structuralLines, lineMap, text: parserLines.join('\n'), lines, markers };
+}
+export function findDroppedStructuralLines(source: string, parsedRoot: any): number[] {
+    const prepared = prepareMainMarkdown(source);
+    if (!prepared.structuralLines.length) return [];
+    const parsedLines = new Set<number>();
+    const visit = (node: any) => {
+        if (!node || typeof node !== 'object') return;
+        if (typeof node.sourceStartLine === 'number' && node.sourceStartLine >= 0) {
+            parsedLines.add(node.sourceStartLine);
+        }
+        if (Array.isArray(node.children)) node.children.forEach(visit);
+    };
+    visit(parsedRoot);
+    if (!parsedLines.size) return [];
+    return prepared.structuralLines.filter(index => !parsedLines.has(index));
 }
 export function remapParsedLines(node: any, prepared: ReturnType<typeof prepareMainMarkdown>) {
     if (!node || !prepared.lineMap || prepared.lineMap.length === prepared.lines.length) return;

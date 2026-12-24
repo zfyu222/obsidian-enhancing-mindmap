@@ -303,6 +303,7 @@ export default {
     'Apply full text': 'Apply & regenerate',
     'Outline applied': 'Mind map updated from full text',
     'Outline text cannot be empty': 'Outline text cannot be empty',
+    'Unparsed outline lines': 'Some heading or list lines could not be parsed as nodes; apply blocked to prevent data loss',
     'Inline code': 'Inline code',
     'Underline': 'Underline',
     'Insert content': 'Insert content',

@@ -6243,12 +6243,7 @@ ParserBlock.prototype.tokenize = function (state, startLine, endLine) {
 
     if (line < endLine && state.isEmpty(line)) {
       hasEmptyLines = true;
-      line++; // two empty lines should stop the parser in list mode
-
-      if (line < endLine && state.parentType === 'list' && state.isEmpty(line)) {
-        break;
-      }
-
+      line++;
       state.line = line;
     }
   }
