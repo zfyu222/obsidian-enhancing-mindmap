@@ -2,7 +2,7 @@ import { applyNodeStyle } from '../nodeStyles';
 import { normalizeNodeNote, notePreviewSnippet } from './node-note';
 import { NodeIconEntry, normalizeNodeIcons, renderIconSvg } from './node-icons';
 import { enhanceInlineCodeCopy } from './inline-code-copy';
-import { combineEditedNodeText, findMarkdownImages, parseImageWidth, splitNodeTextForEdit } from './node-images';
+import { combineEditedNodeText, findMarkdownImages, IMAGE_DEFAULT_MAX_WIDTH, parseImageWidth, splitNodeTextForEdit } from './node-images';
 import MindMap from './mindmap'
 import {MarkdownRenderer,normalizePath,TFile,parseLinktext,resolveSubpath} from 'obsidian'
 import {t} from '../lang/helpers'
@@ -273,6 +273,7 @@ export default class Node {
     private clearEditImageStrip() {
         this._editImageStrip?.remove();
         this._editImageStrip = undefined;
+        this.containEl?.classList?.remove?.('mm-edit-has-images');
         this.contentEl?.removeAttribute?.('data-placeholder');
     }
 
@@ -297,6 +298,12 @@ export default class Node {
                     img.style.width = `${parsed.width}px`;
                     img.style.height = 'auto';
                     img.style.maxWidth = 'none';
+                } else {
+                    img.style.width = '';
+                    img.style.height = 'auto';
+                    img.style.maxWidth = `${IMAGE_DEFAULT_MAX_WIDTH}px`;
+                    img.style.maxHeight = '260px';
+                    img.style.objectFit = 'contain';
                 }
                 const onLoad = () => {
                     this.clearCacheData();
@@ -341,6 +348,7 @@ export default class Node {
             this.contentEl.insertAdjacentElement('beforebegin', strip);
         }
         this._editImageStrip = strip;
+        this.containEl?.classList?.add?.('mm-edit-has-images');
         this.contentEl.setAttribute('data-placeholder', t('Continue adding text...'));
     }
 
@@ -366,6 +374,7 @@ export default class Node {
     }
 
     hydrateRenderedImages() {
+        if (typeof this.contentEl?.querySelectorAll !== 'function') return;
         const doc = this.contentEl.ownerDocument || document;
         const embeds = Array.from(this.contentEl.querySelectorAll('.internal-embed')) as HTMLElement[];
         embeds.forEach((el) => {
@@ -388,6 +397,7 @@ export default class Node {
             (img) => !img.closest('.markdown-embed')
         ) as HTMLImageElement[];
 
+        let needsRelayout = false;
         imgs.forEach((img, idx) => {
             img.setAttribute('draggable', 'false');
             const parsed = parsedImages[idx];
@@ -404,7 +414,7 @@ export default class Node {
             } else {
                 img.style.removeProperty('width');
                 img.style.height = 'auto';
-                img.style.removeProperty('max-width');
+                img.style.maxWidth = `${IMAGE_DEFAULT_MAX_WIDTH}px`;
             }
 
             let wrap = img.closest('.mm-img-wrap') as HTMLElement | null;
@@ -442,8 +452,14 @@ export default class Node {
                 };
                 img.onload = onLoad;
                 img.onerror = onLoad;
+                if (img.complete && img.naturalWidth > 0) needsRelayout = true;
             }
         });
+        if (needsRelayout) {
+            this.clearCacheData();
+            this.refreshBox();
+            this.mindmap && this.mindmap.emit('renderEditNode', {});
+        }
     }
 
     _delay(){
@@ -814,7 +830,10 @@ export default class Node {
         MarkdownRenderer.renderMarkdown(text,this.contentEl,this.mindmap.path||"",null).then(()=>{
             if (typeof enhanceInlineCodeCopy === 'function') enhanceInlineCodeCopy(this.contentEl);
             this.data.mdText = this.contentEl.innerHTML;
+            this.hydrateRenderedImages();
+            this.clearCacheData();
             this.refreshBox();
+            this.mindmap?.emit('renderEditNode', {});
             this._delay();
         });
 
@@ -912,6 +931,12 @@ export default class Node {
         var l = parseInt(this.containEl.style.left);
         var w = Math.ceil(this.contentEl.offsetWidth);
         var h = Math.ceil(this.contentEl.offsetHeight);
+        if (this._editImageStrip) {
+            const cw = Math.ceil(this.containEl.offsetWidth || 0);
+            const ch = Math.ceil(this.containEl.offsetHeight || 0);
+            if (cw > w) w = cw;
+            if (ch > h) h = ch;
+        }
 
         return {
             x: l,

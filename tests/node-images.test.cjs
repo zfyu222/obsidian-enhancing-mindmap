@@ -189,7 +189,43 @@ test('MindMap appPaste attaches pasted screenshot directly into editing node and
 
   // 3. Double-clicking resize handle resets width back to default
   editorNode.data.text = '![[Assets/shot.png|280]]\n说明';
-  const origHTMLElement = global.HTMLElement;
   // Verify reset helper directly as well as appDblclickFn route
   assert.equal(nodeImages.setMarkdownImageWidth(editorNode.data.text, 0, undefined), '![[Assets/shot.png]]\n说明');
+});
+
+test('INode getDomBox includes edit image strip size and constrains default image width inline', () => {
+  const INode = load('src/mindmap/INode.ts', {
+    'obsidian': { MarkdownRenderer: { renderMarkdown: async () => {} }, normalizePath: p => p, parseLinktext: p => ({ path: p }) },
+    './mindmap': { default: class {} },
+    '../lang/helpers': { t: k => k },
+    '../nodeStyles': load('src/nodeStyles.ts'),
+    './node-note': load('src/mindmap/node-note.ts'),
+    './node-icons': load('src/mindmap/node-icons.ts'),
+    './inline-code-copy': load('src/mindmap/inline-code-copy.ts'),
+    './node-images': nodeImages
+  }).default;
+
+  const classes = new Set();
+  const node = Object.assign(Object.create(INode.prototype), {
+    containEl: {
+      style: { top: '100px', left: '200px' },
+      offsetWidth: 340,
+      offsetHeight: 240,
+      classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) }
+    },
+    contentEl: { offsetWidth: 260, offsetHeight: 40, removeAttribute() {} },
+    _editImageStrip: { remove() {} }
+  });
+
+  // With edit image strip present, getDomBox expands to full containEl size so layout pushes siblings apart
+  const editBox = node.getDomBox();
+  assert.equal(editBox.width, 340);
+  assert.equal(editBox.height, 240);
+
+  // Without edit image strip, getDomBox uses contentEl as before
+  node.clearEditImageStrip();
+  assert.equal(classes.has('mm-edit-has-images'), false);
+  const viewBox = node.getDomBox();
+  assert.equal(viewBox.width, 260);
+  assert.equal(viewBox.height, 40);
 });
