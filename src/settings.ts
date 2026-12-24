@@ -12,7 +12,8 @@ export class MindMapSettings {
     fontSize:number = 16;
     headLevel:number = 2;
     layout:string="mindmap";
-    layoutDirect:string = 'mindmap'
+    layoutDirect:string = 'right'
+    layoutDirectMigratedToRight?:boolean = true;
     color?:string;
     exportMdModel?:string;
     //strokeArray?:string=''

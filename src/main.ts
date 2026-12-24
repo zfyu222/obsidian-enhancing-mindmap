@@ -2,7 +2,7 @@ import { convertXmind, MAX_XMIND_BYTES, XmindImport } from './mindmap/import/xmi
 import { normalizePresets, normalizeNodeStyle } from './nodeStyles';
 import { normalizeTextPresets, textPresetStyles, TextPreset } from './mindmap/text-presets';
 import { normalizeViewHistoryOptions } from './mindmap/view-history-options';
-import { normalizeLayoutDirection } from './mindmap/layout-config';
+import { DEFAULT_LAYOUT_DIRECTION, normalizeLayoutDirection, resolveLoadedLayoutDirect } from './mindmap/layout-config';
 import { isSearchResultState, linkSubpath } from './search/navigation';
 import {
   Plugin,
@@ -1324,23 +1324,30 @@ export default class MindMapPlugin extends Plugin {
   }
 
   async loadSettings() {
+    const rawData = await this.loadData();
     this.settings = Object.assign({
       canvasSize: 8000,
       headLevel: 2,
       fontSize: 16,
       background: 'transparent',
       layout: 'mindmap',
-      layoutDirect: 'mindmap',
+      layoutDirect: DEFAULT_LAYOUT_DIRECTION,
+      layoutDirectMigratedToRight: true,
       defaultNodeStyle: {},
       nodeStylePresets: [],
       textStylePresets: [],
       keepRawNodeMarkdown: true
-    }, await this.loadData());
+    }, rawData);
     this.settings.defaultNodeStyle = normalizeNodeStyle(this.settings.defaultNodeStyle) || {};
-    this.settings.layoutDirect = normalizeLayoutDirection(this.settings.layoutDirect);
+    const resolvedLayout = resolveLoadedLayoutDirect(rawData);
+    this.settings.layoutDirect = resolvedLayout.layoutDirect;
+    this.settings.layoutDirectMigratedToRight = true;
     Object.assign(this.settings, normalizeViewHistoryOptions(this.settings));
     this.settings.nodeStylePresets = normalizePresets(this.settings.nodeStylePresets);
     this.settings.textStylePresets = normalizeTextPresets(this.settings.textStylePresets);
+    if (resolvedLayout.migrated && typeof this.saveData === 'function') {
+      await this.saveData(this.settings);
+    }
   }
 
   installTextPresetStyles(doc: Document) {

@@ -3083,7 +3083,7 @@ export default class MindMap {
         this.emit('toolbarChange');
     }
     effectiveLayoutDirect(): LayoutDirection {
-        return normalizeLayoutDirection(this.pageLayoutDirect || this.setting?.layoutDirect || 'mindmap');
+        return normalizeLayoutDirection(this.pageLayoutDirect || this.setting?.layoutDirect);
     }
     setLayoutDirect(direct?: LayoutDirection) {
         if (this.isComposing || this.layoutPreserved) return;

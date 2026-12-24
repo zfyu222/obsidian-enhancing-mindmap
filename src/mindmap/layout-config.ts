@@ -1,5 +1,7 @@
 export type LayoutDirection = 'mindmap' | 'right' | 'left' | 'clockwise' | 'down' | 'timeline' | 'fishbone';
 
+export const DEFAULT_LAYOUT_DIRECTION: LayoutDirection = 'right';
+
 export const LAYOUT_DIRECTIONS: readonly LayoutDirection[] = ['mindmap', 'right', 'left', 'clockwise', 'down', 'timeline', 'fishbone'];
 
 export interface ExtractedPageLayout {
@@ -18,8 +20,36 @@ export function parseLayoutDirection(value: unknown): LayoutDirection | undefine
   return undefined;
 }
 
-export function normalizeLayoutDirection(value: unknown, fallback: LayoutDirection = 'mindmap'): LayoutDirection {
+export function normalizeLayoutDirection(value: unknown, fallback: LayoutDirection = DEFAULT_LAYOUT_DIRECTION): LayoutDirection {
   return parseLayoutDirection(value) || fallback;
+}
+
+/**
+ * Resolve persisted `layoutDirect` with a one-time migration from the legacy `'mindmap'`
+ * default to `'right'`, while preserving other custom layouts and future explicit choices.
+ */
+export function resolveLoadedLayoutDirect(rawData: Record<string, any> | null | undefined): {
+  layoutDirect: LayoutDirection;
+  migrated: boolean;
+} {
+  if (!rawData || typeof rawData !== 'object') {
+    return { layoutDirect: DEFAULT_LAYOUT_DIRECTION, migrated: false };
+  }
+  if (!rawData.layoutDirectMigratedToRight) {
+    const rawDirect = rawData.layoutDirect;
+    if (!rawDirect) {
+      return { layoutDirect: DEFAULT_LAYOUT_DIRECTION, migrated: false };
+    }
+    const isLegacyDefault = rawDirect === 'mindmap' || rawDirect === 'mind map';
+    return {
+      layoutDirect: isLegacyDefault ? DEFAULT_LAYOUT_DIRECTION : normalizeLayoutDirection(rawDirect),
+      migrated: true
+    };
+  }
+  return {
+    layoutDirect: normalizeLayoutDirection(rawData.layoutDirect),
+    migrated: false
+  };
 }
 
 export function layoutDirectionLabelKey(direct: LayoutDirection): 'Centered' | 'Right' | 'Left' | 'Clockwise' | 'Org chart' | 'Timeline' | 'Fishbone' {

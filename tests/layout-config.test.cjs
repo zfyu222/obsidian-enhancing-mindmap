@@ -237,10 +237,24 @@ test('layout direction parsing and label mapping cover the supported modes', () 
   assert.equal(layoutConfig.parseLayoutDirection('right'), 'right');
   assert.equal(layoutConfig.parseLayoutDirection('left'), 'left');
   assert.equal(layoutConfig.parseLayoutDirection('clockwise'), 'clockwise');
+  assert.equal(layoutConfig.DEFAULT_LAYOUT_DIRECTION, 'right');
   assert.equal(layoutConfig.parseLayoutDirection('orgchart'), undefined);
-  assert.equal(layoutConfig.normalizeLayoutDirection('unknown'), 'mindmap');
+  assert.equal(layoutConfig.normalizeLayoutDirection('unknown'), 'right');
+  assert.equal(layoutConfig.normalizeLayoutDirection(undefined), 'right');
+  assert.equal(layoutConfig.normalizeLayoutDirection(''), 'right');
   assert.equal(layoutConfig.layoutDirectionLabelKey('right'), 'Right');
   assert.equal(layoutConfig.layoutDirectionLabelKey('mindmap'), 'Centered');
+});
+
+test('resolveLoadedLayoutDirect defaults to right, migrates legacy mindmap default once, and preserves explicit choices', () => {
+  const plain = value => ({ layoutDirect: value.layoutDirect, migrated: value.migrated });
+  assert.deepEqual(plain(layoutConfig.resolveLoadedLayoutDirect(null)), { layoutDirect: 'right', migrated: false });
+  assert.deepEqual(plain(layoutConfig.resolveLoadedLayoutDirect({ layoutDirect: 'mindmap' })), { layoutDirect: 'right', migrated: true });
+  assert.deepEqual(plain(layoutConfig.resolveLoadedLayoutDirect({ layoutDirect: 'mind map' })), { layoutDirect: 'right', migrated: true });
+  assert.deepEqual(plain(layoutConfig.resolveLoadedLayoutDirect({})), { layoutDirect: 'right', migrated: false });
+  assert.deepEqual(plain(layoutConfig.resolveLoadedLayoutDirect({ layoutDirect: 'left' })), { layoutDirect: 'left', migrated: true });
+  assert.deepEqual(plain(layoutConfig.resolveLoadedLayoutDirect({ layoutDirect: 'mindmap', layoutDirectMigratedToRight: true })), { layoutDirect: 'mindmap', migrated: false });
+  assert.deepEqual(plain(layoutConfig.resolveLoadedLayoutDirect({ layoutDirect: 'right', layoutDirectMigratedToRight: true })), { layoutDirect: 'right', migrated: false });
 });
 
 test('per-page layout metadata round-trips independently and keeps clean single-page files untouched', () => {
@@ -306,7 +320,11 @@ test('per-page layout metadata round-trips independently and keeps clean single-
   assert.ok(damaged.pages[0].layout.preserved.includes('"version":2'));
 });
 
-test('effectiveLayoutDirect uses per-map override when set and follows global default otherwise', () => {
+test('effectiveLayoutDirect defaults to right when setting is empty, uses per-map override when set, and follows global default otherwise', () => {
+  const emptyDefault = createMap('');
+  assert.equal(emptyDefault.map.effectiveLayoutDirect(), 'right');
+  assert.ok([emptyDefault.a, emptyDefault.b, emptyDefault.c, emptyDefault.d].every(n => n.direct === 'right' && n.getPosition().x > emptyDefault.map.root.getPosition().x));
+
   const { map, a, b, c, d, changes } = createMap('mindmap');
   assert.equal(map.effectiveLayoutDirect(), 'mindmap');
   assert.equal(a.direct, 'right');

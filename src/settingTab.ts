@@ -133,6 +133,7 @@ export class MindMapSettingsTab extends PluginSettingTab {
                     .setValue(normalizeLayoutDirection(this.plugin.settings.layoutDirect))
                     .onChange((value: string) => {
                         this.plugin.settings.layoutDirect = normalizeLayoutDirection(value);
+                        this.plugin.settings.layoutDirectMigratedToRight = true;
                         this.plugin.saveData(this.plugin.settings);
                         const mindmapLeaves = this.app.workspace.getLeavesOfType(mindmapViewType);
                         mindmapLeaves.forEach((leaf) => {
