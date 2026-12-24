@@ -375,6 +375,14 @@ export default class TextFormatMenu {
             this.map.finishEditingForHistory();
             this.map.setSelectedNodes(targets, node, false);
             const separator = () => addSeparator(menu);
+            if (this.map.grafts?.pending) {
+                action(t('Graft here'), () => {
+                    const targetNode = this.map.grafts.original(node) || node;
+                    this.map.grafts.create(this.map.grafts.pending, targetNode.getId());
+                });
+                action(t('Cancel graft'), () => this.map.grafts.cancel());
+                separator();
+            }
             const roots = this.map.getSelectedRoots();
             action(t('Copy node'), () => void this.map.copyToClipboard());
             action(t('Cut node'), () => void this.map.cutSelectedNodes(),
@@ -394,6 +402,21 @@ export default class TextFormatMenu {
                     action(t('Focus branch'), () => this.map.focusBranch?.(node));
                 }
                 action(t('Add boundary'), () => this.map.boundaries?.create(), !this.map.boundaries?.canCreate());
+                if (this.map.grafts && !this.map.grafts.preserved && !this.map.grafts.pending) {
+                    action(t('Graft virtual branch'), () => {
+                        this.map.setSelectedNodes([node], node, false);
+                        this.map.grafts.begin();
+                    });
+                }
+                if (node.virtualSource) {
+                    if (this.map.view?.goToGraftSource) {
+                        action(t('Go to source node'), () => this.map.view.goToGraftSource(node));
+                    }
+                    action(t('Detach virtual branch'), () => {
+                        this.map.setSelectedNodes([node], node, false);
+                        this.map.grafts?.removeSelected();
+                    });
+                }
                 action(t('Insert icon'), () => {
                     this.map.setSelectedNodes([node], node);
                     this.map.iconPanel?.open('icon');

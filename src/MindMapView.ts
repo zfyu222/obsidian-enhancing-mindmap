@@ -81,6 +81,9 @@ export class MindMapView extends TextFileView implements HoverParent {
   pageDocument: PageDocument | null = null;
   /** Source node of a graft whose target may be chosen on another page. */
   pendingGraftSource = '';
+  private pendingGraftMeta: { sourceId: string; pageId: string; pageName: string; text: string } | null = null;
+  private pendingFocusNodeId = '';
+  private graftBar: HTMLElement | null = null;
   private pageErrorShown = false;
   private docUndoStack: Array<{ data: string; activePageId: string }> = [];
   private docRedoStack: Array<{ data: string; activePageId: string }> = [];
@@ -366,6 +369,8 @@ export class MindMapView extends TextFileView implements HoverParent {
     if (captureLive) {
       this.captureActivePage();
       this.captureForeignPages();
+    } else {
+      this.captureGraftDocument();
     }
     this.data = this.yamlString + this.pageDocument.compose(this.mindmap.grafts?.markdown() || '');
     this.lastSyncedData = this.data;
@@ -584,6 +589,7 @@ export class MindMapView extends TextFileView implements HoverParent {
   private captureActivePage() {
     const map = this.mindmap, page = this.activePage();
     if (!map?.root || !page || !this.pageDocument) return;
+    const pendingSnapshot = this.pendingGraftSource ? this.snapshotNodeData(map.root) : null;
     this.pageDocument.capture(page.meta.id, {
       tree: map.getTreeMarkdown(),
       relationsMarkdown: map.relations?.markdown() || '',
@@ -598,6 +604,32 @@ export class MindMapView extends TextFileView implements HoverParent {
       boundaries: { entries: map.boundaries?.snapshot() || [], preserved: map.boundaries?.preserved || '', raw: page.boundaries?.raw || '' },
       theme: { config: map.pageTheme, preserved: map.themePreserved || '', raw: page.theme?.raw || '' }
     });
+    // Keep the live in-memory node IDs while a cross-page graft source from this page
+    // is pending, so switching pages can still resolve a source that has no mm:node yet.
+    if (pendingSnapshot && this.hasNode(pendingSnapshot, this.pendingGraftSource)) {
+      page.data = pendingSnapshot;
+    }
+    this.captureGraftDocument();
+  }
+
+  private captureGraftDocument() {
+    const grafts = this.mindmap?.grafts;
+    if (!grafts || typeof grafts.snapshot !== 'function') return;
+    const entries = grafts.preserved ? [] : grafts.snapshot();
+    this.graftDocument = {
+      entries,
+      preserved: grafts.preserved || '',
+      raw: grafts.markdown?.() || '',
+      main: this.graftDocument?.main || ''
+    };
+  }
+
+  private snapshotNodeData(node: INode): INodeData {
+    const data: any = { ...node.data, id: node.getId() };
+    if (node.data.nodeStyle) data.nodeStyle = { ...node.data.nodeStyle };
+    if (node.data.icons) data.icons = node.data.icons.map((ic: any) => ({ ...ic }));
+    data.children = (node.children || []).map(child => this.snapshotNodeData(child));
+    return data;
   }
 
   /**
@@ -612,7 +644,14 @@ export class MindMapView extends TextFileView implements HoverParent {
       const next = treeMarkdown(root, this.plugin.settings.headLevel, !!this.plugin.settings.keepRawNodeMarkdown);
       if (baselines.get(pageId) === next) return;
       page.tree = next;
-      page.content = composePage(page.tree, page.relationsMarkdown, page.summariesMarkdown, page.layoutMarkdown);
+      page.content = composePage(
+        page.tree,
+        page.relationsMarkdown,
+        page.summariesMarkdown,
+        page.layoutMarkdown,
+        page.boundariesMarkdown || '',
+        page.themeMarkdown || ''
+      );
       page.data = undefined;
       baselines.set(pageId, next);
     });
@@ -623,9 +662,87 @@ export class MindMapView extends TextFileView implements HoverParent {
     return this.foreignBaselines;
   }
 
+  private findForeignPageId(nodeId: string): string {
+    for (const [pageId, root] of this.foreignTreeMap().entries()) {
+      const stack: INode[] = [root];
+      while (stack.length) {
+        const cur = stack.pop()!;
+        if (cur.getId() === nodeId) return pageId;
+        cur.children?.forEach(c => stack.push(c));
+      }
+    }
+    return '';
+  }
+
   /** The graft source may live on another page, so the pending id outlives the map. */
   graftPendingChanged(id: string) {
     this.pendingGraftSource = id || '';
+    if (!this.pendingGraftSource) {
+      this.pendingGraftMeta = null;
+    } else {
+      const node = this.mindmap?.getNodeById?.(this.pendingGraftSource);
+      const source = this.mindmap?.grafts?.original(node) || node;
+      if (source) {
+        const pageId = source.foreign ? this.findForeignPageId(source.getId()) : this.activePageId;
+        const page = this.pageDocument?.find(pageId) || this.activePage();
+        const rawText = String(source.data?.text || '').split('\n', 1)[0].trim();
+        this.pendingGraftMeta = {
+          sourceId: source.getId(),
+          pageId: page?.meta.id || pageId || '',
+          pageName: page?.meta.name || '',
+          text: rawText || '...'
+        };
+      }
+    }
+    this.syncGraftBar();
+  }
+
+  syncGraftBar() {
+    const bar = this.graftBar;
+    if (!bar) return;
+    const pending = this.pendingGraftSource;
+    bar.textContent = '';
+    bar.hidden = !pending;
+    if (!pending) return;
+    const meta = this.pendingGraftMeta;
+    const label = document.createElement('span');
+    label.className = 'mm-graft-bar-text';
+    const rawName = meta?.text || '...';
+    const shortName = rawName.length > 24 ? rawName.slice(0, 24) + '…' : rawName;
+    const pagePrefix = meta?.pageName && this.pages.length > 1 ? `[${meta.pageName}] ` : '';
+    label.textContent = `${t('Grafting')}: ${pagePrefix}${shortName} — ${t('Click target node (switch tabs for cross-page)')}`;
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'mm-graft-bar-cancel';
+    cancelBtn.textContent = `${t('Cancel')} (Esc)`;
+    cancelBtn.addEventListener('click', () => {
+      if (this.mindmap?.grafts) this.mindmap.grafts.cancel();
+      else this.graftPendingChanged('');
+    });
+    bar.append(label, cancelBtn);
+  }
+
+  /** Jump from a virtual node (same-page or cross-page) to its real source node. */
+  goToGraftSource(node: INode) {
+    const source = this.mindmap?.grafts?.original(node) || node;
+    if (!source) return;
+    const sourceId = source.getId();
+    if (!source.foreign) {
+      let cur = source.parent;
+      let expanded = false;
+      while (cur) {
+        if (!cur.isExpand) { cur.expand(); expanded = true; }
+        cur = cur.parent;
+      }
+      if (expanded) this.mindmap?.refresh();
+      source.select();
+      this.mindmap?.smoothCenterOnNode?.(source) || this.mindmap?.centerOnNode?.(source);
+      return;
+    }
+    const pageId = this.findForeignPageId(sourceId) || this.findPageWithNode(sourceId)?.meta.id || '';
+    if (!pageId || pageId === this.activePageId) return;
+    this.pendingFocusNodeId = sourceId;
+    this.setActivePage(pageId);
   }
 
   activePage(): PageState | undefined {
@@ -711,8 +828,14 @@ export class MindMapView extends TextFileView implements HoverParent {
     map.grafts.items = map.grafts.items.filter(link => !ids.has(link.source) && !ids.has(link.target));
     if (map.grafts.items.length !== before) {
       map.grafts.sync();
+      this.captureGraftDocument();
       this.toolbar?.update();
       new Notice(t('Virtual branches from the removed page were deleted'));
+    }
+    if (this.pendingGraftSource && ids.has(this.pendingGraftSource)) {
+      this.pendingGraftSource = '';
+      this.pendingGraftMeta = null;
+      this.syncGraftBar();
     }
   }
 
@@ -789,6 +912,9 @@ export class MindMapView extends TextFileView implements HoverParent {
     this.pageDocument = null;
     this.pageErrorShown = false;
     this.pendingGraftSource = '';
+    this.pendingGraftMeta = null;
+    this.pendingFocusNodeId = '';
+    this.graftBar = null;
     this.yamlString = '';
     if (this.mindmap) {
       this.mindmap.clear();
@@ -916,6 +1042,11 @@ export class MindMapView extends TextFileView implements HoverParent {
     focusBar.className = 'mm-focus-bar';
     focusBar.hidden = true;
     body.appendChild(focusBar);
+    const graftBar = document.createElement('div');
+    graftBar.className = 'mm-graft-bar';
+    graftBar.hidden = true;
+    body.appendChild(graftBar);
+    this.graftBar = graftBar;
     this.mindmap.on?.('focusBranchChange', () => {
       const target = this.mindmap?.focusedBranch;
       focusBar.textContent = '';
@@ -966,12 +1097,33 @@ export class MindMapView extends TextFileView implements HoverParent {
       this.mindmap.boundaries?.load(page.boundaries?.entries || [], page.boundaries?.preserved || '', page.boundaries?.raw || '');
       this.mindmap.grafts.load(this.graftDocument.entries, this.graftDocument.preserved, this.graftDocument.raw);
       const pending = this.pendingGraftSource || '';
-      if (pending && !this.isLocalNode(pending)) {
-        this.mindmap.grafts.pending = pending;
-        new Notice(t('Click the node to graft under; Escape cancels'));
+      if (pending) {
+        const exists = this.mindmap.grafts.originals().some((n: any) => n.getId() === pending);
+        if (exists) {
+          this.mindmap.grafts.pending = pending;
+        } else {
+          this.pendingGraftSource = '';
+          this.pendingGraftMeta = null;
+        }
       }
+      this.syncGraftBar();
       this.mindmap.refresh();
-      this.mindmap.fitToViewport?.();
+      const focusNodeId = this.pendingFocusNodeId;
+      this.pendingFocusNodeId = '';
+      const focusTarget = focusNodeId ? this.mindmap.getNodeById(focusNodeId) : null;
+      if (focusTarget && !focusTarget.foreign) {
+        let cur = focusTarget.parent;
+        let expanded = false;
+        while (cur) {
+          if (!cur.isExpand) { cur.expand(); expanded = true; }
+          cur = cur.parent;
+        }
+        if (expanded) this.mindmap.refresh();
+        focusTarget.select();
+        this.mindmap.centerOnNode?.(focusTarget);
+      } else {
+        this.mindmap.fitToViewport?.();
+      }
       this.mindmap.view = this;
       this.toolbar?.update();
       this.pageTabs?.render();
@@ -1011,16 +1163,19 @@ export class MindMapView extends TextFileView implements HoverParent {
     const local = new Set<string>();
     const collect = (node: any) => { local.add(String(node?.id || '')); (node?.children || []).forEach(collect); };
     collect(active.data);
-    const sources = new Set<string>();
+    const needed = new Set<string>();
     const entries: GraftData[] = this.graftDocument.entries;
+    // Load every foreign page referenced by any graft endpoint (source OR target) so
+    // whole-document validation succeeds on source pages, target pages, and chains.
     entries.forEach(entry => {
-      if (local.has(entry.target) && !local.has(entry.source)) sources.add(entry.source);
+      if (!local.has(entry.source)) needed.add(entry.source);
+      if (!local.has(entry.target)) needed.add(entry.target);
     });
     const pending = this.pendingGraftSource || '';
-    if (pending && !local.has(pending)) sources.add(pending);
-    if (!sources.size) return;
+    if (pending && !local.has(pending)) needed.add(pending);
+    if (!needed.size) return;
     const pages = new Map<string, PageState>();
-    sources.forEach(id => {
+    needed.forEach(id => {
       const page = this.findPageWithNode(id);
       if (page && page !== active) pages.set(page.meta.id, page);
     });

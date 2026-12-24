@@ -73,7 +73,8 @@ export class AddNode extends Command {
         this.mind.clearSelectNode();
         this.index = this.mind.removeNode(this.node);
         this.refresh();
-        p&&p.select();
+        if (p && !p.foreign) p.select();
+        else if (this.virtualParent && this.mind.getNodeById(this.virtualParent.getId())) this.virtualParent.select();
     }
 }
 

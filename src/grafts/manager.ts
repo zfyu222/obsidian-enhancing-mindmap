@@ -77,7 +77,10 @@ export default class GraftManager {
         this.map.relations?.cancel();
         this.pending = this.original(nodes[0]).getId();
         this.notifyPending();
-        this.map.emit('toolbarChange'); new Notice(t('Click the node to graft under; Escape cancels'));
+        this.map.emit('toolbarChange');
+        if (!(this.map.view as any)?.graftBar) {
+            new Notice(t('Click the node to graft under; Escape cancels'));
+        }
     }
     create(source: string, target: string) {
         this.pending = '';
@@ -137,7 +140,8 @@ export default class GraftManager {
             if (!mirror) {
                 mirror = new Node({ ...source.data, id, isRoot: false, isEdit: false, children: undefined }, this.map);
                 mirror.containEl.classList.add('mm-virtual-node');
-                mirror.containEl.title = t('Virtual node: editing changes the source');
+                mirror.containEl.title = t(source.foreign ? 'Cross-page virtual node: editing changes the source' : 'Virtual node: editing changes the source');
+                if (source.foreign && mirror.containEl.dataset) mirror.containEl.dataset.crossPage = '1';
                 mirror.setPosition(0, 0);
                 this.nodes.set(id, mirror); this.map.contentEL.appendChild(mirror.containEl);
             }
