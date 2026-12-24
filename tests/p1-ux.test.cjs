@@ -197,3 +197,107 @@ test('root node CSS avoids white-on-white dark-mode inner box across default and
     );
   }
 });
+
+test('top toolbar highlights only Theme or Structure when its flyout is open, not Format simultaneously', () => {
+  const listeners = new Map();
+  const makeEl = (tag = 'div') => {
+    const attrs = new Map();
+    const cls = new Set();
+    const el = {
+      tagName: tag.toUpperCase(),
+      children: [],
+      style: {},
+      dataset: {},
+      hidden: false,
+      disabled: false,
+      type: '',
+      title: '',
+      className: '',
+      textContent: '',
+      innerHTML: '',
+      firstChild: null,
+      classList: {
+        add(...a) { a.forEach(x => cls.add(x)); },
+        remove(...a) { a.forEach(x => cls.delete(x)); },
+        contains: x => cls.has(x),
+        toggle(x, f) { const n = f === undefined ? !cls.has(x) : !!f; if (n) cls.add(x); else cls.delete(x); return n; }
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      appendChild(c) { c.parentElement = el; el.children.push(c); if (!el.firstChild) el.firstChild = c; return c; },
+      insertBefore(c) { c.parentElement = el; el.children.unshift(c); el.firstChild = c; return c; },
+      remove() {},
+      addEventListener() {},
+      removeEventListener() {}
+    };
+    return el;
+  };
+  const doc = { createElement: t => makeEl(t) };
+  const panel = {
+    element: makeEl('div'),
+    activeFlyout: null,
+    getActiveFlyout() { return this.activeFlyout; },
+    openCanvasFlyout(kind) {
+      this.element.hidden = false;
+      this.activeFlyout = kind;
+      fakeMap.emit('panelVisibilityChange', true);
+    },
+    toggle() {
+      this.activeFlyout = null;
+      this.element.hidden = !this.element.hidden;
+      fakeMap.emit('panelVisibilityChange', !this.element.hidden);
+    }
+  };
+  panel.element.hidden = true;
+  const fakeMap = {
+    root: { data: { isRoot: true, text: 'Root' } },
+    appEl: makeEl('div'),
+    exec: { history: { undos: [], redos: [] } },
+    mindScale: 100,
+    view: { panel },
+    getSelectedRoots: () => [fakeMap.root],
+    getSelectedNodes: () => [fakeMap.root],
+    on(name, fn) { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name).add(fn); },
+    off(name, fn) { listeners.get(name)?.delete(fn); },
+    emit(name, detail) { [...(listeners.get(name) || [])].forEach(fn => fn({ type: name, detail })); }
+  };
+  const MindMapToolbar = loadTs('src/MindMapToolbar.ts', {
+    obsidian: { Menu: class {} },
+    './mindmap/mindmap': { __esModule: true, default: class {} },
+    './lang/helpers': { t: k => k },
+    './mindmap/view-history': { __esModule: true, default: class { canBack() { return false; } canForward() { return false; } destroy() {} } },
+    './mindmap/layout-config': { LAYOUT_DIRECTIONS: [], layoutDirectionLabelKey: x => x, normalizeLayoutDirection: x => x },
+    './mindmap/theme-config': loadTs('src/mindmap/theme-config.ts'),
+    './mindmap/unified-menu': { unifyMenu: m => m }
+  }, { document: doc }).default;
+
+  const toolbar = new MindMapToolbar(fakeMap, makeEl('div'));
+  assert.equal(toolbar.buttons.theme.getAttribute('aria-pressed'), 'false');
+  assert.equal(toolbar.buttons.structure.getAttribute('aria-pressed'), 'false');
+  assert.equal(toolbar.buttons.panel.getAttribute('aria-pressed'), 'false');
+
+  // Opening Theme flyout (which also reveals the right panel on desktop) must only highlight Theme.
+  panel.openCanvasFlyout('theme');
+  assert.equal(toolbar.buttons.theme.getAttribute('aria-pressed'), 'true');
+  assert.equal(toolbar.buttons.structure.getAttribute('aria-pressed'), 'false');
+  assert.equal(toolbar.buttons.panel.getAttribute('aria-pressed'), 'false');
+
+  // Switching to Structure flyout highlights only Structure.
+  panel.openCanvasFlyout('structure');
+  assert.equal(toolbar.buttons.structure.getAttribute('aria-pressed'), 'true');
+  assert.equal(toolbar.buttons.theme.getAttribute('aria-pressed'), 'false');
+  assert.equal(toolbar.buttons.panel.getAttribute('aria-pressed'), 'false');
+
+  // Closing the flyout while the side panel remains open highlights Format again.
+  panel.activeFlyout = null;
+  fakeMap.emit('panelVisibilityChange', true);
+  assert.equal(toolbar.buttons.theme.getAttribute('aria-pressed'), 'false');
+  assert.equal(toolbar.buttons.structure.getAttribute('aria-pressed'), 'false');
+  assert.equal(toolbar.buttons.panel.getAttribute('aria-pressed'), 'true');
+
+  // Hiding the side panel clears all three states.
+  panel.element.hidden = true;
+  fakeMap.emit('panelVisibilityChange', false);
+  assert.equal(toolbar.buttons.panel.getAttribute('aria-pressed'), 'false');
+  toolbar.destroy();
+});

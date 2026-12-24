@@ -72,7 +72,7 @@ export default class MindMapToolbar {
       this.buttons.theme.setAttribute('aria-pressed', String(activeFlyout === 'theme'));
     }
     if (this.buttons.panel) {
-      const open = !!map.view?.panel && !map.view.panel.element.hidden;
+      const open = !!map.view?.panel && !map.view.panel.element.hidden && !activeFlyout;
       this.buttons.panel.setAttribute('aria-pressed', String(open));
     }
     if (this.buttons.iconPanel) {
