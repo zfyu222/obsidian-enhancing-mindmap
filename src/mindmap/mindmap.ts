@@ -2,6 +2,7 @@ import { NodeStylePreset, LocalNodeStyle, styleMarker, applyNodeStyle, findPrese
 import StyleNodes, { ChangeNodeStyle } from './StyleNodes';
 import { SetLayoutDirect, SetNodesExpansion, SetLevelExpansion, SetPageTheme } from './Cmds';
 import { LayoutDirection, normalizeLayoutDirection } from './layout-config';
+import { classifyDirectNodeDrop, computeDragPreviewGeometry, DragCandidate, DropType, resolveDropTarget } from './drag-drop';
 import { PageThemeConfig, normalizePageTheme, THEME_PRESETS, DEFAULT_THEME_ID } from './theme-config';
 import INode, { INodeData } from './INode'
 import SummaryManager from '../summary/manager'
@@ -1952,18 +1953,24 @@ export default class MindMap {
         if (this._dragNodes.some(node => node.virtualSource)) { evt.preventDefault(); new Notice(t('Move virtual branch structure at the source')); return; }
         if (!this._dragNodes.length || this._dragNodes.some(n => !n.parent || n.data.isEdit)) { evt.preventDefault(); return; }
         this._dragNode = node;
+        this._dragNodes.forEach(n => n.containEl?.classList?.add('mm-node-dragging'));
         this.drag = true;
         this.startX = evt.pageX;
         this.startY = evt.pageY;
+        if (this._indicateDom) this._indicateDom.style.display = 'none';
         evt.dataTransfer?.setData('text/plain', serializeForest(this._dragNodes));
         if (evt.dataTransfer) evt.dataTransfer.effectAllowed = 'copyMove';
     }
 
     clearDragVisuals() {
+        this._dragNodes?.forEach(n => n.containEl?.classList?.remove('mm-node-dragging'));
+        this.contentEL?.querySelectorAll?.('.mm-node-dragging')?.forEach((el: Element) => el.classList.remove('mm-node-dragging'));
         if (this._dragTargetNode) {
             this._dragTargetNode.containEl?.classList?.remove('mm-drop-child', 'mm-drop-top', 'mm-drop-down');
             this._dragTargetNode = undefined;
         }
+        this._dragType = '';
+        if (this._indicateDom) this._indicateDom.style.display = 'none';
         this._dragPreviewSvg?.remove();
         this._dragPreviewSvg = undefined;
         this._dragAutoScrollVel = { x: 0, y: 0 };
@@ -1971,6 +1978,82 @@ export default class MindMap {
             cancelAnimationFrame(this._dragAutoScrollRaf);
             this._dragAutoScrollRaf = undefined;
         }
+    }
+
+    private clientToCanvasPoint(clientX: number, clientY: number): { x: number; y: number } | null {
+        const rect = this.contentEL?.getBoundingClientRect?.();
+        if (!rect || !Number.isFinite(clientX) || !Number.isFinite(clientY)) return null;
+        const scale = (this.mindScale || 100) / 100 || 1;
+        return { x: (clientX - rect.left) / scale, y: (clientY - rect.top) / scale };
+    }
+
+    private buildDragCandidate(node: INode, dropType?: string): DragCandidate {
+        const box = node.getBox();
+        const direct = node.direct || 'right';
+        const isRoot = !node.parent || !!node.data?.isRoot;
+        const cand: DragCandidate = {
+            id: node.getId(),
+            box,
+            direct,
+            isRoot,
+            parentId: node.parent?.getId?.(),
+            parentBox: node.parent?.getBox?.()
+        };
+        if (node.parent?.children?.length) {
+            const sameSide = node.parent.children.filter(c => c.isShow() && !c.virtualSource && (c.direct || 'right') === direct);
+            const idx = sameSide.indexOf(node);
+            if (idx > 0) cand.prevSiblingBox = sameSide[idx - 1].getBox();
+            if (idx >= 0 && idx < sameSide.length - 1) cand.nextSiblingBox = sameSide[idx + 1].getBox();
+        }
+        if (node.isExpand && node.children?.length) {
+            const side = dropType?.includes('-') ? dropType.split('-')[1] : (isRoot ? (this.effectiveLayoutDirect() === 'left' ? 'left' : this.effectiveLayoutDirect() === 'down' ? 'down' : 'right') : direct);
+            const visChildren = node.children.filter(c => c.isShow() && !c.virtualSource && (!isRoot || (c.direct || 'right') === side));
+            if (visChildren.length) cand.lastChildBox = visChildren[visChildren.length - 1].getBox();
+        }
+        return cand;
+    }
+
+    private collectDragCandidates(): { candidates: DragCandidate[]; byId: Map<string, INode> } {
+        const candidates: DragCandidate[] = [];
+        const byId = new Map<string, INode>();
+        const dragSummary = this._dragNodes[0]?.data?.summaryTree || '';
+        const visit = (node: INode) => {
+            if (!node || !node.isShow() || node.virtualSource || node.foreign) return;
+            if ((node.data?.summaryTree || '') !== dragSummary) return;
+            if (this._dragNodes.some(root => containsNode(root, node))) return;
+            byId.set(node.getId(), node);
+            candidates.push(this.buildDragCandidate(node));
+            if (node.isExpand && node.children?.length) {
+                node.children.forEach(visit);
+            }
+        };
+        if (dragSummary) {
+            const summaryItem = this.summaries?.items?.find((item: any) => item.id === dragSummary);
+            if (summaryItem?.root) visit(summaryItem.root);
+        } else if (this.root) {
+            visit(this.root);
+        }
+        return { candidates, byId };
+    }
+
+    private resolveCanvasDrop(evt: any): { node: INode; type: DropType; candidate?: DragCandidate } | null {
+        const targetEl = (evt?.target as HTMLElement)?.closest?.('.mm-node');
+        if (targetEl) {
+            const node = this.getNodeById(targetEl.getAttribute('data-id'));
+            if (!node || node.virtualSource || node.foreign) return null;
+            if (this._dragNodes.some(root => containsNode(root, node))) return null;
+            const type = (this._getDragType(node, evt.clientX, evt.clientY) || 'child') as DropType;
+            const candidate = typeof node.getBox === 'function' ? this.buildDragCandidate(node, type) : undefined;
+            return { node, type, candidate };
+        }
+        const pt = this.clientToCanvasPoint(evt?.clientX, evt?.clientY);
+        if (!pt) return null;
+        const { candidates, byId } = this.collectDragCandidates();
+        const resolved = resolveDropTarget(candidates, pt, this.effectiveLayoutDirect());
+        if (!resolved) return null;
+        const node = byId.get(resolved.targetId);
+        if (!node) return null;
+        return { node, type: resolved.type, candidate: this.buildDragCandidate(node, resolved.type) };
     }
 
     private updateDragAutoScroll(clientX: number, clientY: number) {
@@ -1998,15 +2081,13 @@ export default class MindMap {
         }
     }
 
-    private renderDragPreview(targetNode: INode, dragType: string) {
+    private renderDragPreview(targetNode: INode, dragType: DropType, candidate?: DragCandidate) {
         if (this._dragTargetNode && this._dragTargetNode !== targetNode) {
             this._dragTargetNode.containEl?.classList?.remove('mm-drop-child', 'mm-drop-top', 'mm-drop-down');
         }
         this._dragTargetNode = targetNode;
         targetNode.containEl?.classList?.remove('mm-drop-child', 'mm-drop-top', 'mm-drop-down');
-        if (dragType === 'top') targetNode.containEl?.classList?.add('mm-drop-top');
-        else if (dragType === 'down') targetNode.containEl?.classList?.add('mm-drop-down');
-        else targetNode.containEl?.classList?.add('mm-drop-child');
+        if (dragType.includes('child')) targetNode.containEl?.classList?.add('mm-drop-child');
 
         const svgHost = this.contentEL?.querySelector?.('svg');
         const doc = this.contentEL?.ownerDocument;
@@ -2017,28 +2098,60 @@ export default class MindMap {
             svgHost.appendChild(this._dragPreviewSvg);
         }
         this._dragPreviewSvg.textContent = '';
-        const src = this._dragNode.getBox();
-        const dst = targetNode.getBox();
         const ns = svgHost.namespaceURI;
-        if (dragType === 'top' || dragType === 'down') {
-            const y = dragType === 'top' ? dst.y - 4 : dst.y + dst.height + 4;
-            const bar = doc.createElementNS(ns, 'line');
-            bar.setAttribute('x1', String(dst.x));
-            bar.setAttribute('y1', String(y));
-            bar.setAttribute('x2', String(dst.x + dst.width));
-            bar.setAttribute('y2', String(y));
-            bar.setAttribute('class', 'mm-drag-insert-line');
-            this._dragPreviewSvg.appendChild(bar);
-        } else {
-            const x1 = src.x + src.width / 2;
-            const y1 = src.y + src.height / 2;
-            const x2 = dragType.includes('left') ? dst.x : dst.x + dst.width;
-            const y2 = dst.y + dst.height / 2;
-            const mx = (x1 + x2) / 2;
+        const cand = candidate || this.buildDragCandidate(targetNode, dragType);
+        const geom = computeDragPreviewGeometry(cand, dragType);
+
+        if (geom.curvePath) {
             const path = doc.createElementNS(ns, 'path');
-            path.setAttribute('d', `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`);
-            path.setAttribute('class', 'mm-drag-preview-curve');
+            path.setAttribute('d', geom.curvePath);
+            path.setAttribute('class', 'mm-drag-preview-branch');
             this._dragPreviewSvg.appendChild(path);
+        }
+
+        if (geom.mode === 'child' && geom.ghostBox) {
+            const g = geom.ghostBox;
+            const rect = doc.createElementNS(ns, 'rect');
+            rect.setAttribute('x', String(g.x));
+            rect.setAttribute('y', String(g.y));
+            rect.setAttribute('width', String(g.width));
+            rect.setAttribute('height', String(g.height));
+            rect.setAttribute('rx', '7');
+            rect.setAttribute('ry', '7');
+            rect.setAttribute('class', 'mm-drag-ghost-box');
+            this._dragPreviewSvg.appendChild(rect);
+
+            const label = doc.createElementNS(ns, 'text');
+            label.setAttribute('x', String(g.x + g.width / 2));
+            label.setAttribute('y', String(g.y + g.height / 2 + 4));
+            label.setAttribute('text-anchor', 'middle');
+            label.setAttribute('class', 'mm-drag-ghost-label');
+            const count = this._dragNodes.length;
+            const rawText = count > 1
+                ? `${count}`
+                : String(this._dragNode.data?.text || '').split('\n', 1)[0].trim();
+            label.textContent = rawText ? (rawText.length > 8 ? rawText.slice(0, 8) + '…' : rawText) : '…';
+            this._dragPreviewSvg.appendChild(label);
+        } else if (geom.mode === 'sibling' && geom.slotRect) {
+            const s = geom.slotRect;
+            const pill = doc.createElementNS(ns, 'rect');
+            pill.setAttribute('x', String(s.x));
+            pill.setAttribute('y', String(s.y));
+            pill.setAttribute('width', String(s.width));
+            pill.setAttribute('height', String(s.height));
+            pill.setAttribute('rx', '3');
+            pill.setAttribute('ry', '3');
+            pill.setAttribute('class', 'mm-drag-slot-pill');
+            this._dragPreviewSvg.appendChild(pill);
+
+            if (geom.anchorDot) {
+                const dot = doc.createElementNS(ns, 'circle');
+                dot.setAttribute('cx', String(geom.anchorDot.x));
+                dot.setAttribute('cy', String(geom.anchorDot.y));
+                dot.setAttribute('r', '4.5');
+                dot.setAttribute('class', 'mm-drag-slot-dot');
+                this._dragPreviewSvg.appendChild(dot);
+            }
         }
     }
 
@@ -2046,9 +2159,8 @@ export default class MindMap {
         const pending = this._pendingNodeClick;
         this._pendingNodeClick = undefined;
         this.drag = false;
-        this._dragNodes = [];
         this.clearDragVisuals();
-        this._indicateDom.style.display = 'none'
+        this._dragNodes = [];
         this._menuDom.style.display = 'none';
         if (pending && Math.hypot((evt?.clientX || 0) - pending.x, (evt?.clientY || 0) - pending.y) < 10 && !this.formatBrushActive) {
             if (Date.now() - (this._lastNodeSelectEmitAt || 0) > 80) {
@@ -2061,9 +2173,9 @@ export default class MindMap {
     appDragover(evt: MouseEvent) {
         evt.preventDefault();
         evt.stopPropagation();
-        var target =evt.target as HTMLElement;
         var x = evt.clientX;
         var y = evt.clientY;
+        if (this._indicateDom) this._indicateDom.style.display = 'none';
 
         if (this.drag) {
             this.dx = x - this.startX;
@@ -2071,122 +2183,59 @@ export default class MindMap {
             this.updateDragAutoScroll(x, y);
         }
 
-        if(this.drag && target.closest('.mm-node')){
-            var nodeId =target.closest('.mm-node').getAttribute('data-id');
-            var node = this.getNodeById(nodeId);
-            if (this._dragNodes.some(root => containsNode(root, node))) {
-                this._indicateDom.style.display = 'none';
-                this.clearDragVisuals();
+        if (this.drag && this._dragNodes.length) {
+            const resolved = this.resolveCanvasDrop(evt);
+            if (resolved) {
+                this._dragType = resolved.type;
+                this.renderDragPreview(resolved.node, resolved.type, resolved.candidate);
                 return;
             }
-            var box = node.getBox();
-            this._dragType = this._getDragType(node, x, y);
-            this.renderDragPreview(node, this._dragType);
-            this._indicateDom.style.display = 'block';
-            this._indicateDom.style.left = box.x + box.width / 2 - 40 / 2 + 'px';
-            this._indicateDom.style.top = box.y - 90 + 'px';
-            this._indicateDom.className = 'mm-node-layout-indicate';
-
-            if( this._dragType == 'top') {
-                this._indicateDom.classList.add('mm-arrow-top');
-            } else if ( this._dragType == 'down') {
-                this._indicateDom.classList.add('mm-arrow-down');
-            } else if ( this._dragType == 'left') {
-                this._indicateDom.classList.add('mm-arrow-left');
-            } else if ( this._dragType == 'right') {
-                this._indicateDom.classList.add('mm-arrow-right');
-            } else {
-                this._indicateDom.classList.add('drag-type');
-                var arr = this._dragType.split('-');
-                if (arr[1]) {
-                    this._indicateDom.classList.add('mm-arrow-' + arr[1]);
-                } else {
-                    this._indicateDom.classList.add('mm-arrow-right');
-                }
-            }
-        }else{
-            this._indicateDom.style.display = 'none';
-            if (this._dragTargetNode) {
-                this._dragTargetNode.containEl?.classList?.remove('mm-drop-child', 'mm-drop-top', 'mm-drop-down');
-                this._dragTargetNode = undefined;
-            }
-            this._dragPreviewSvg?.remove();
-            this._dragPreviewSvg = undefined;
         }
-
+        if (this._dragTargetNode) {
+            this._dragTargetNode.containEl?.classList?.remove('mm-drop-child', 'mm-drop-top', 'mm-drop-down');
+            this._dragTargetNode = undefined;
+        }
+        this._dragType = '';
+        this._dragPreviewSvg?.remove();
+        this._dragPreviewSvg = undefined;
     }
 
-    _getDragType(node:INode, x:number, y:number) {
+    _getDragType(node: INode, x: number, y: number) {
         if (!node) return;
-
-        var box = node.contentEl.getBoundingClientRect();
-
-        box.x = box.x
-        box.y = box.y;
-
-        var direct = node.direct;
-        switch (direct) {
-            case 'right':
-                if (y < box.y + box.height / 2 && x < box.x + box.width / 4 * 3) {
-                    return 'top'
-                }
-                if (y > box.y + box.height / 2 && x < box.x + box.width / 4 * 3) {
-                    return 'down'
-                }
-                return 'child-right'
-            case 'left':
-                if (y < box.y + box.height / 2 && x > box.x + box.width / 4) {
-                    return 'top'
-                }
-                if (y > box.y + box.height / 2 && x > box.x + box.width / 4) {
-                    return 'down'
-                }
-
-                return 'child-left'
-
-            case 'top':
-            case 'up':
-
-                if (x < box.x + box.width / 4) {
-                    return 'left'
-                }
-                if (x > box.x + box.width / 4 * 3) {
-                    return 'right'
-                }
-
-                return 'child-top'
-            case 'down':
-            case 'bottom':
-                if (x < box.x + box.width / 4) {
-                    return 'left'
-                }
-                if (x > box.x + box.width / 4 * 3) {
-                    return 'right'
-                }
-                return 'child-down'
-            default:
-                return 'child';
-
-        }
+        const rect = node.contentEl?.getBoundingClientRect?.();
+        if (!rect) return 'child';
+        return classifyDirectNodeDrop(
+            {
+                box: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
+                direct: node.direct || 'right',
+                isRoot: !node.parent || !!node.data?.isRoot
+            },
+            { x, y },
+            this.effectiveLayoutDirect()
+        );
     }
 
     appDrop(evt: any) {
-        const element = (evt.target as HTMLElement)?.closest('.mm-node');
-        if (element && this.drag && this._dragNodes.length) {
-            evt.preventDefault();
-            const dropNode = this.getNodeById(element.getAttribute('data-id'));
-            if (!this._dragNodes.some(root => containsNode(root, dropNode))) {
-                if (evt.ctrlKey || evt.metaKey) {
-                    this.pasteNode(this.copyForest(this._dragNodes), dropNode);
-                } else {
-                    const type = this._getDragType(dropNode, evt.clientX, evt.clientY);
-                    this.execute('moveNodes', { nodes: this._dragNodes, dropNode, type });
+        if (this.drag && this._dragNodes.length) {
+            let resolved = this.resolveCanvasDrop(evt);
+            if (!resolved && this._dragTargetNode && this._dragType) {
+                resolved = { node: this._dragTargetNode, type: this._dragType as DropType };
+            }
+            if (resolved) {
+                evt.preventDefault();
+                const { node: dropNode, type } = resolved;
+                if (!this._dragNodes.some(root => containsNode(root, dropNode))) {
+                    if (evt.ctrlKey || evt.metaKey) {
+                        this.pasteNode(this.copyForest(this._dragNodes), dropNode);
+                    } else {
+                        this.execute('moveNodes', { nodes: this._dragNodes, dropNode, type });
+                    }
                 }
             }
         }
         this.drag = false;
-        this._dragNodes = [];
         this.clearDragVisuals();
+        this._dragNodes = [];
         this._suppressClickUntil = Date.now() + 150;
 
         var files = evt.dataTransfer?.files || [];
