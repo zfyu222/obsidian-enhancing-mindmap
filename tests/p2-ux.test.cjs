@@ -176,6 +176,7 @@ test('MindMapView onPaneMenu deduplicates items, routes Open version history to 
     './search/navigation': { SearchNavigation: class {} },
     './relations/model': loadTs('src/relations/model.ts'),
     './grafts/model': loadTs('src/grafts/model.ts'),
+    './mindmap/markdown-paste': loadTs('src/mindmap/markdown-paste.ts'),
     './summary/markdown': loadTs('src/summary/markdown.ts', {
       '../nodeStyles': loadTs('src/nodeStyles.ts'),
       '../mindmap/node-icons': loadTs('src/mindmap/node-icons.ts'),
@@ -436,6 +437,7 @@ test('Unified document-level undo/redo covers fulltext edit, version restore (se
     './search/navigation': { SearchNavigation: class {} },
     './relations/model': relationsModel,
     './grafts/model': loadTs('src/grafts/model.ts'),
+    './mindmap/markdown-paste': loadTs('src/mindmap/markdown-paste.ts'),
     './summary/markdown': summaryMarkdown,
     './mindmap/layout-config': layoutConfig,
     './mindmap/theme-config': themeConfig,

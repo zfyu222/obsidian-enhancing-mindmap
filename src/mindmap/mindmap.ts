@@ -3985,14 +3985,17 @@ export default class MindMap {
         if (!this.canPasteTo(target)) return;
         // Internal node data takes precedence over other clipboard representations.
         if (this.pasteNode(text, target)) return;
-        const texts = text.replace(/\r\n?/g, '\n').split('\n').filter(line => line.trim().length > 0);
+        const markdownNodes = this.view?.parseMarkdownPaste?.(text);
+        const data: any[] = markdownNodes?.length
+            ? markdownNodes
+            : text.replace(/\r\n?/g, '\n').split('\n').filter(line => line.trim().length > 0)
+                .map(content => ({ id: uuid(), pid: null, text: content, isRoot: false, isEdit: false, expanded: true, isExpand: true }));
         try {
             for (const image of images) {
                 if (!this.canPasteTo(target)) return;
-                texts.push(await this.view.saveImageAttachment(image));
+                data.push({ id: uuid(), pid: null, text: await this.view.saveImageAttachment(image), isRoot: false, isEdit: false, expanded: true, isExpand: true });
             }
-            if (!texts.length || !this.canPasteTo(target)) return;
-            const data = texts.map(content => ({ id: uuid(), pid: null, text: content, isRoot: false, isEdit: false, expanded: true, isExpand: true }));
+            if (!data.length || !this.canPasteTo(target)) return;
             this.execute('pasteNode', { node: target, data });
         } catch (_) {
             new Notice('Unable to save clipboard image. No nodes were pasted.');

@@ -7,6 +7,7 @@ import { SearchNavigation } from './search/navigation';
 import { extractRelations, relationsMarkdown } from './relations/model';
 import { extractGrafts, GraftData } from './grafts/model';
 import { extractSummaries, findDroppedStructuralLines, prepareMainMarkdown, remapParsedLines, sourceNodeContent, summaryMarkdown } from './summary/markdown';
+import { dedentMarkdownBlock, flattenMarkdownTree, hasMarkdownTreeSyntax } from './mindmap/markdown-paste';
 import { extractPageLayout, layoutMarkdown } from './mindmap/layout-config';
 import { themeMarkdown } from './mindmap/theme-config';
 import { unifyMenu } from './mindmap/unified-menu';
@@ -65,6 +66,51 @@ export const mindmapViewType = "mindmapView";
 export const mindmapIcon = "blocks";
 
 export type { PageState } from './pages/document';
+
+function transformParsedNode(mapData: any, prepared: ReturnType<typeof prepareMainMarkdown>, includeSource = false): INodeData {
+  var flag = true;
+  if (mapData.t == 'blockquote') {
+    if (mapData.c?.[0]) {
+      mapData = mapData.c[0];
+      flag = false;
+      mapData.v = '> ' + (mapData.v ?? '');
+    } else {
+      flag = false;
+      mapData.v = '> ' + (mapData.v ?? '');
+    }
+  }
+  // Multiple Markdown lists may remain as structural wrappers in Markmap.
+  const flattenLists = (nodes: any[]): any[] => nodes.reduce((out: any[], node: any) =>
+    out.concat(['bullet_list', 'ordered_list'].includes(node.t) ? flattenLists(node.c || []) : [node]), []);
+  mapData.c = flattenLists(mapData.c || []);
+  const source = sourceNodeContent(mapData, prepared);
+  const marker = { text: source.text, id: source.stableId };
+  mapData.v = marker.text;
+  const regexResult = /^(?:.* )?\^([a-z0-9\-]+)$/gim.exec(mapData.v);
+  const id = source.foldedId || (!['heading', 'list_item'].includes(mapData.t) && regexResult != null ? regexResult[1] : null)
+
+  var map: INodeData = {
+    ...(includeSource ? {sourceStartLine: mapData.t === 'root' ? -1 : (mapData.p?.lines?.[0] ?? -1), sourceEndLine: (source as any).endLine ?? mapData.p?.lines?.[1] ?? -1} : {}),
+    id: marker.id || id || uuid(),
+    summaryMember: !!marker.id,
+    stylePreset: prepared.styles.get(mapData.p?.lines?.[0])?.name,
+    nodeStyle: prepared.styles.get(mapData.p?.lines?.[0])?.overrides,
+    ...(prepared.icons?.get(mapData.p?.lines?.[0])?.length ? { icons: prepared.icons.get(mapData.p?.lines?.[0]) } : {}),
+    ...(source.note ? { note: source.note } : {}),
+    ...(source.raw ? { raw: true } : {}),
+    text: id ? mapData.v.replace(new RegExp(` ?\\^${id}$`, 'im'), '') : mapData.v,
+    children: [],
+    expanded: true
+  };
+
+  if (flag && mapData.c && mapData.c.length) {
+    mapData.c.forEach((data: any) => {
+      map.children.push(transformParsedNode(data, prepared, includeSource));
+    });
+  }
+
+  return map;
+}
 
 export class MindMapView extends TextFileView implements HoverParent {
   plugin: MindMapPlugin;
@@ -1388,59 +1434,25 @@ export class MindMapView extends TextFileView implements HoverParent {
     return md.trim();
   }
 
+  parseMarkdownPaste(text: string): any[] | null {
+    if (!hasMarkdownTreeSyntax(text)) return null;
+    const dedented = dedentMarkdownBlock(text);
+    if (!dedented) return null;
+    const prepared = prepareMainMarkdown(dedented);
+    const { root } = transformer.transform(prepared.text);
+    remapParsedLines?.(root, prepared);
+    const data = transformParsedNode(root, prepared, false);
+    const topNodes = root.t === 'root' && !data.text ? (data.children || []) : [data];
+    const flattened = flattenMarkdownTree(topNodes, uuid);
+    return flattened.length ? flattened : null;
+  }
+
   mdToData(str: string, includeSource = false) {
     const prepared = prepareMainMarkdown(str.replace(/\r\n/g, '\n'));
-    function transformData(mapData: any) {
-      var flag = true;
-      if (mapData.t == 'blockquote') {
-        if (mapData.c?.[0]) {
-          mapData = mapData.c[0];
-          flag = false;
-          mapData.v = '> ' + (mapData.v ?? '');
-        } else {
-          flag = false;
-          mapData.v = '> ' + (mapData.v ?? '');
-        }
-      }
-      // Multiple Markdown lists may remain as structural wrappers in Markmap.
-      const flattenLists = (nodes: any[]): any[] => nodes.reduce((out: any[], node: any) =>
-        out.concat(['bullet_list', 'ordered_list'].includes(node.t) ? flattenLists(node.c || []) : [node]), []);
-      mapData.c = flattenLists(mapData.c || []);
-      const source = sourceNodeContent(mapData, prepared);
-      const marker = { text: source.text, id: source.stableId };
-      mapData.v = marker.text;
-      const regexResult = /^(?:.* )?\^([a-z0-9\-]+)$/gim.exec(mapData.v);
-      const id = source.foldedId || (!['heading', 'list_item'].includes(mapData.t) && regexResult != null ? regexResult[1] : null)
-
-     // console.log(id);
-
-      var map: INodeData = {
-        ...(includeSource ? {sourceStartLine: mapData.t === 'root' ? -1 : (mapData.p?.lines?.[0] ?? -1), sourceEndLine: (source as any).endLine ?? mapData.p?.lines?.[1] ?? -1} : {}),
-        id: marker.id || id || uuid(),
-        summaryMember: !!marker.id,
-        stylePreset: prepared.styles.get(mapData.p?.lines?.[0])?.name,
-        nodeStyle: prepared.styles.get(mapData.p?.lines?.[0])?.overrides,
-        ...(prepared.icons?.get(mapData.p?.lines?.[0])?.length ? { icons: prepared.icons.get(mapData.p?.lines?.[0]) } : {}),
-        ...(source.note ? { note: source.note } : {}),
-        ...(source.raw ? { raw: true } : {}),
-        text: id ? mapData.v.replace(new RegExp(` ?\\^${id}$`, 'im'), '') : mapData.v,
-        children: [],
-        expanded: true
-      };
-
-      if (flag && mapData.c && mapData.c.length) {
-        mapData.c.forEach((data: any) => {
-          map.children.push(transformData(data));
-        });
-      }
-
-      return map;
-    }
-
     if (str) {
       const { root } = transformer.transform(prepared.text);
       remapParsedLines?.(root, prepared);
-      const data = transformData(root);
+      const data = transformParsedNode(root, prepared, includeSource);
       // A list-only document with one top-level item has that item as its map root.
       if (root.t === 'root' && !data.text && data.children?.length === 1) return data.children[0];
       return data;

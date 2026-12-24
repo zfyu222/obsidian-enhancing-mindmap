@@ -108,6 +108,25 @@ console.log('Release bundle editor click/double-click/drag routing checks passed
     await pasteMap.pasteContent('One\nTwo', [{ type: 'image/png' }], target);
     assert.deepEqual(Array.from(result.data, n => n.text), ['One', 'Two', '![[Assets/picture.png]]']);
     assert.equal(result.node, target);
+    const mdHelpers = ['nextFenceState', 'isThematicBreak', 'dedentMarkdownBlock', 'hasMarkdownTreeSyntax', 'flattenMarkdownTree'].map(name => {
+        assert.ok(declarations.has(name), `Release bundle missing ${name}`);
+        return declarations.get(name);
+    }).join('\n');
+    const mdApi = vm.runInNewContext(`${mdHelpers}\n({ dedentMarkdownBlock, hasMarkdownTreeSyntax, flattenMarkdownTree })`);
+    assert.equal(mdApi.hasMarkdownTreeSyntax('## A\n- B\n\t- C'), true);
+    assert.equal(mdApi.hasMarkdownTreeSyntax('Plain\nText'), false);
+    assert.equal(mdApi.dedentMarkdownBlock('\t- A\n\t\t- B'), '- A\n\t- B');
+    let bundleSeq = 0;
+    const flat = mdApi.flattenMarkdownTree([{ id: 'old', text: 'A', children: [{ id: 'old2', text: 'B', children: [] }] }], () => `b-${++bundleSeq}`);
+    assert.equal(flat.length, 2);
+    assert.equal(flat[0].pid, null);
+    assert.equal(flat[1].pid, flat[0].id);
+    assert.notEqual(flat[0].id, 'old');
+    pasteMap.view.parseMarkdownPaste = text => mdApi.hasMarkdownTreeSyntax(text) ? flat : null;
+    await pasteMap.pasteContent('## A\n- B', [], target);
+    assert.deepEqual(Array.from(result.data, n => n.text), ['A', 'B']);
+    assert.equal(result.node, target);
+    delete pasteMap.view.parseMarkdownPaste;
     pasteMap.containerEL = { scrollLeft: 100, scrollTop: 80 };
     pasteMap.appMouseDown({ button: 2, target: { closest: () => null }, clientX: 10, clientY: 10, preventDefault() {} });
     pasteMap.appMouseMove({ clientX: 30, clientY: 40 });
