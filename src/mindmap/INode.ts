@@ -2,6 +2,7 @@ import { applyNodeStyle } from '../nodeStyles';
 import { normalizeNodeNote, notePreviewSnippet } from './node-note';
 import { NodeIconEntry, normalizeNodeIcons, renderIconSvg } from './node-icons';
 import { enhanceInlineCodeCopy } from './inline-code-copy';
+import { combineEditedNodeText, findMarkdownImages, parseImageWidth, splitNodeTextForEdit } from './node-images';
 import MindMap from './mindmap'
 import {MarkdownRenderer,normalizePath,TFile,parseLinktext,resolveSubpath} from 'obsidian'
 import {t} from '../lang/helpers'
@@ -230,6 +231,221 @@ export default class Node {
 
     }
 
+    private _editImages?: { mode: 'split' | 'raw'; embeds: string[]; position: 'above' | 'below' };
+    private _editImageStrip?: HTMLElement;
+
+    resolveImageUrl(target: string): string {
+        const clean = String(target || '').trim();
+        if (!clean) return '';
+        if (/^(https?:|data:|app:|capacitor:|file:)/i.test(clean)) return clean;
+        const app = this.mindmap?.view?.app;
+        if (!app) return '';
+        const parsed = parseLinktext(clean);
+        const candidates = [parsed.path];
+        try {
+            const decoded = decodeURI(parsed.path);
+            if (decoded && decoded !== parsed.path) candidates.push(decoded);
+        } catch (_) {}
+        for (const candidate of candidates) {
+            let file: any = app.metadataCache?.getFirstLinkpathDest?.(candidate, this.mindmap.path || '');
+            if (!file && candidate) {
+                file = app.vault?.getAbstractFileByPath?.(normalizePath(candidate));
+            }
+            if (file && file.extension !== 'md' && typeof app.vault?.getResourcePath === 'function') {
+                return app.vault.getResourcePath(file);
+            }
+        }
+        return '';
+    }
+
+    isEditImageTarget(target: EventTarget | null): boolean {
+        return !!this._editImageStrip && !!target && this._editImageStrip.contains(target as Node);
+    }
+
+    getEditFullText(): string {
+        const raw = this.contentEl.innerText.replace(/\r\n?/g, '\n');
+        if (this._editImages && this._editImages.mode === 'split') {
+            return combineEditedNodeText(this._editImages.embeds, raw, this._editImages.position);
+        }
+        return raw.trim() || '';
+    }
+
+    private clearEditImageStrip() {
+        this._editImageStrip?.remove();
+        this._editImageStrip = undefined;
+        this.contentEl?.removeAttribute?.('data-placeholder');
+    }
+
+    private renderEditImageStrip() {
+        this.clearEditImageStrip();
+        if (!this._editImages || !this._editImages.embeds.length) return;
+        const doc = this.containEl.ownerDocument || document;
+        const strip = doc.createElement('div');
+        strip.className = 'mm-node-edit-images';
+        strip.setAttribute('contenteditable', 'false');
+        this._editImages.embeds.forEach((embed, idx) => {
+            const parsed = findMarkdownImages(embed)[0];
+            const item = doc.createElement('div');
+            item.className = 'mm-edit-img-item';
+            const src = parsed ? this.resolveImageUrl(parsed.target) : '';
+            if (src) {
+                const img = doc.createElement('img');
+                img.src = src;
+                img.alt = parsed?.alt || parsed?.target || '';
+                img.setAttribute('draggable', 'false');
+                if (parsed?.width) {
+                    img.style.width = `${parsed.width}px`;
+                    img.style.height = 'auto';
+                    img.style.maxWidth = 'none';
+                }
+                const onLoad = () => {
+                    this.clearCacheData();
+                    this.refreshBox();
+                    this.mindmap?.emit('renderEditNode', {});
+                };
+                img.onload = onLoad;
+                img.onerror = onLoad;
+                item.appendChild(img);
+            } else {
+                const fallback = doc.createElement('span');
+                fallback.className = 'mm-edit-img-fallback';
+                fallback.textContent = parsed?.target || embed;
+                item.appendChild(fallback);
+            }
+            if (this._editImages?.mode === 'split') {
+                const removeBtn = doc.createElement('button');
+                removeBtn.type = 'button';
+                removeBtn.className = 'mm-edit-img-remove';
+                removeBtn.textContent = '×';
+                removeBtn.title = t('Remove image');
+                removeBtn.setAttribute('aria-label', t('Remove image'));
+                removeBtn.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
+                removeBtn.addEventListener('click', e => {
+                    e.preventDefault(); e.stopPropagation();
+                    if (!this._editImages) return;
+                    this._editImages.embeds.splice(idx, 1);
+                    if (!this._editImages.embeds.length) this._editImages = undefined;
+                    this.renderEditImageStrip();
+                    this.clearCacheData();
+                    this.refreshBox();
+                    this.mindmap?.emit('renderEditNode', {});
+                    this.contentEl.focus();
+                });
+                item.appendChild(removeBtn);
+            }
+            strip.appendChild(item);
+        });
+        if (this._editImages.position === 'below') {
+            this.contentEl.insertAdjacentElement('afterend', strip);
+        } else {
+            this.contentEl.insertAdjacentElement('beforebegin', strip);
+        }
+        this._editImageStrip = strip;
+        this.contentEl.setAttribute('data-placeholder', t('Continue adding text...'));
+    }
+
+    appendPastedImagesInEdit(embeds: string[]) {
+        if (!this.data.isEdit || !embeds.length) return;
+        const body = this.contentEl.innerText.replace(/\r\n?/g, '\n');
+        if (!this._editImages) {
+            const position = body.trim().length > 0 ? 'below' : 'above';
+            this._editImages = { mode: 'split', embeds: [...embeds], position };
+        } else if (this._editImages.mode === 'split') {
+            this._editImages.embeds.push(...embeds);
+        } else {
+            const suffix = embeds.join('\n');
+            this.contentEl.innerText = body.trim() ? `${body.replace(/\n+$/, '')}\n${suffix}` : suffix;
+            this._editImages.embeds.push(...embeds);
+        }
+        this.renderEditImageStrip();
+        this.clearCacheData();
+        this.refreshBox();
+        this.mindmap?.emit('renderEditNode', {});
+        this.contentEl.focus();
+        keepLastIndex(this.contentEl);
+    }
+
+    hydrateRenderedImages() {
+        const doc = this.contentEl.ownerDocument || document;
+        const embeds = Array.from(this.contentEl.querySelectorAll('.internal-embed')) as HTMLElement[];
+        embeds.forEach((el) => {
+            if (el.querySelector('img') || el.querySelector('.markdown-embed')) return;
+            const src = el.getAttribute('src');
+            if (typeof src !== 'string') return;
+            const url = this.resolveImageUrl(src);
+            if (!url) return;
+            el.textContent = '';
+            const img = doc.createElement('img');
+            img.src = url;
+            if (el.hasAttribute('width')) img.setAttribute('width', el.getAttribute('width')!);
+            if (el.hasAttribute('alt')) img.setAttribute('alt', el.getAttribute('alt')!);
+            el.appendChild(img);
+            el.classList.add('image-embed', 'is-loaded');
+        });
+
+        const parsedImages = findMarkdownImages(this.data.text);
+        const imgs = Array.from(this.contentEl.querySelectorAll('img')).filter(
+            (img) => !img.closest('.markdown-embed')
+        ) as HTMLImageElement[];
+
+        imgs.forEach((img, idx) => {
+            img.setAttribute('draggable', 'false');
+            const parsed = parsedImages[idx];
+            const embedParent = img.parentElement?.classList?.contains('internal-embed') ? img.parentElement : null;
+            const width =
+                parsed?.width ||
+                parseImageWidth(embedParent?.getAttribute?.('width')) ||
+                parseImageWidth(img.getAttribute('width')) ||
+                parseImageWidth(img.getAttribute('alt'));
+            if (width) {
+                img.style.width = `${width}px`;
+                img.style.height = 'auto';
+                img.style.maxWidth = 'none';
+            } else {
+                img.style.removeProperty('width');
+                img.style.height = 'auto';
+                img.style.removeProperty('max-width');
+            }
+
+            let wrap = img.closest('.mm-img-wrap') as HTMLElement | null;
+            if (!wrap) {
+                if (embedParent) {
+                    wrap = embedParent;
+                    wrap.classList.add('mm-img-wrap');
+                } else {
+                    wrap = doc.createElement('span');
+                    wrap.className = 'mm-img-wrap';
+                    img.parentNode?.insertBefore(wrap, img);
+                    wrap.appendChild(img);
+                }
+            }
+            wrap.dataset.mmImgIndex = String(idx);
+            if (!wrap.querySelector('.mm-img-resize-handle')) {
+                const handle = doc.createElement('span');
+                handle.className = 'mm-img-resize-handle';
+                handle.dataset.mmImgIndex = String(idx);
+                handle.title = t('Drag to resize image; double-click to reset');
+                const badge = doc.createElement('span');
+                badge.className = 'mm-img-size-badge';
+                wrap.append(handle, badge);
+            } else {
+                const handle = wrap.querySelector('.mm-img-resize-handle') as HTMLElement | null;
+                if (handle) handle.dataset.mmImgIndex = String(idx);
+            }
+
+            if (!img.dataset.mmImgBound) {
+                img.dataset.mmImgBound = '1';
+                const onLoad = () => {
+                    this.clearCacheData();
+                    this.refreshBox();
+                    this.mindmap && this.mindmap.emit('renderEditNode', {});
+                };
+                img.onload = onLoad;
+                img.onerror = onLoad;
+            }
+        });
+    }
+
     _delay(){
            //parse md
            this.contentEl.findAll(".internal-embed").forEach(async (el) => {
@@ -291,28 +507,11 @@ export default class Node {
                }
             }
           });
-         //parse image
+         // Hydrate image embeds & resize handles immediately, then run a fallback pass for async embeds/code/mathjax
+         this.hydrateRenderedImages();
          setTimeout(()=>{
-             this.contentEl.findAll(".internal-embed").forEach((el) => {
-                const src = el.getAttribute("src");
-                const target =
-                  typeof src === "string" &&
-                  this.mindmap&&this.mindmap.view?.app.metadataCache.getFirstLinkpathDest(src, this.mindmap.path);
-                if (target instanceof TFile && target.extension !== "md" && this.mindmap) {
-                  el.innerText = "";
-                  el.createEl(
-                    "img",
-                    { attr: { src: this.mindmap.view.app.vault.getResourcePath(target) } },
-                    (img) => {
-                      if (el.hasAttribute("width"))
-                        img.setAttribute("width", el.getAttribute("width"));
-                      if (el.hasAttribute("alt"))
-                        img.setAttribute("alt", el.getAttribute("alt"));
-                    }
-                  );
-                  el.addClasses(["image-embed", "is-loaded"]);
-                }
-              });
+            if (this.data.isEdit) return;
+            this.hydrateRenderedImages();
 
             //Possible causes of delay,code mathjax
             var dom =this.contentEl.querySelector('code')|| this.contentEl.querySelector('.MathJax');
@@ -323,22 +522,6 @@ export default class Node {
                     this.mindmap&&this.mindmap.emit('renderEditNode',{});
                 },100);
             }
-            //image
-            this.contentEl.querySelectorAll('img').forEach(element => {
-                element.onload = () => {
-                        this.clearCacheData();
-                        this.refreshBox();
-                        this.mindmap&&this.mindmap.emit('renderEditNode',{});
-                }
-                element.onerror = () => {
-                        this.clearCacheData();
-                        this.refreshBox();
-                        this.mindmap&&this.mindmap.emit('renderEditNode',{});
-                }
-
-                element.setAttribute('draggble','false');
-            });
-
          },100)
     }
 
@@ -370,12 +553,18 @@ export default class Node {
     }
 
     edit(){
+        this.clearEditImageStrip();
         this.contentEl.innerText='';
         this._oldText = this.data.text;
-        //var _t =  this.data.text.replace(/\r\n/g,"<br/>")
-       // _t = _t.replace(/\n/g,"<br/>");
-      //  console.log(_t);
-        this.contentEl.innerText = this.data.text;
+        const split = splitNodeTextForEdit(this.data.text);
+        if (split.images.length) {
+            this._editImages = { mode: split.mode, embeds: split.images.map(m => m.raw), position: split.position };
+            this.contentEl.innerText = split.bodyText;
+            this.renderEditImageStrip();
+        } else {
+            this._editImages = undefined;
+            this.contentEl.innerText = this.data.text;
+        }
         this.containEl.setAttribute('draggable', 'false');
         this.contentEl.setAttribute('contentEditable','true');
         this.contentEl.focus();
@@ -389,6 +578,11 @@ export default class Node {
 
         if(!this.containEl.classList.contains('mm-edit-node')){
             this.containEl.classList.add('mm-edit-node')
+        }
+        if (this._editImages) {
+            this.clearCacheData();
+            this.refreshBox();
+            this.mindmap.emit('renderEditNode', {});
         }
         this.mindmap.emit('editStateChange', { editing: true, node: this });
         this.mindmap.emit('toolbarChange');
@@ -611,7 +805,9 @@ export default class Node {
 
     cancelEdit(){
         console.log("CancelEdit");
-        var text = this.contentEl.innerText.trim()||'';
+        var text = this.getEditFullText();
+        this.clearEditImageStrip();
+        this._editImages = undefined;
         this.data.text = text;
         this.contentEl.innerText = '';
 

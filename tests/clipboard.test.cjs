@@ -59,6 +59,7 @@ const { default: Exec } = load('src/mindmap/Execute.ts', {
 });
 const { default: MindMap } = load('src/mindmap/mindmap.ts', {
     '../pages/serialize': require('./pages-serialize.cjs'),
+    './node-images': load('src/mindmap/node-images.ts'),
     './clipboard': clipboard, './selection': selection, '../MindMapView': { uuid: id }, './INode': { default: Node }, obsidian: { Notice: class { constructor(text) { notices.push(text); } } }
 });
 function fixture() {
