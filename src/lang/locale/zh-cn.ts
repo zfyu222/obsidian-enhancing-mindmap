@@ -280,6 +280,7 @@ export default {
     'Apply full text': '应用并重新生成',
     'Outline applied': '已从全文更新导图',
     'Outline text cannot be empty': '大纲内容不能为空',
+    'Unparsed outline lines': '存在无法解析为节点的标题或列表行，已阻止覆盖以防丢节点',
     'Inline code': '行内代码',
     'Underline': '下划线',
     'Insert content': '插入内容',

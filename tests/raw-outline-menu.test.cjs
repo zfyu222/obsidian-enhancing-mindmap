@@ -194,3 +194,198 @@ test('MindMapView extracts frontmatter directly from data instead of stale fileC
     assert.ok(src.includes('applyFullTextMarkdown(rawInput: string)'));
     assert.ok(src.includes('if (!this.file || file !== this.file) return;'));
 });
+
+test('consecutive blank lines inside list items do not truncate nested tab-indented subtrees', () => {
+    const { Transformer } = require('../src/markmapLib/markmap-lib/dist/browser/index.js');
+    const transformer = new Transformer();
+    const md = [
+        '# 收入',
+        '',
+        '## 衡量广告投放成本',
+        '——计价率',
+        '- $$a = b$$ <!-- mm:node {"id":"n-formula"} -->',
+        '- 竞价推导：',
+        '  ',
+        '  ',
+        '  $$eCPM = 1000 \\times pCTR$$',
+        '  ',
+        '  ',
+        '  代回计价率：',
+        '  ',
+        '  ',
+        '  $$\\text{计价率} = x$$',
+        '  ',
+        '  结论说明',
+        '\t- 计价率',
+        '\t  整体贡献度=100%',
+        '\t\t- 一键起量',
+        '\t\t\t- 冷启动',
+        '\t\t- 非一键起量',
+        '\t\t\t- 调价机制',
+        '\t\t\t  ',
+        '\t\t\t  ',
+        '\t\t\t  补充说明',
+        '\t\t\t\t- 风控计费差',
+        '\t\t\t\t\t- 实际计费=期望计费*mu',
+        '\t\t\t- 模型环节',
+        '\t\t\t\t- 触发条件：',
+        '\t\t\t\t  ',
+        '\t\t\t\t  条件1',
+        '',
+        '## 平台收入 <!-- mm:node {"id":"n-rev"} -->',
+        '- 曝光量',
+        '',
+        '',
+        '- CTR'
+    ].join('\n');
+
+    const prepared = summaryMarkdown.prepareMainMarkdown(md);
+    const { root } = transformer.transform(prepared.text);
+    summaryMarkdown.remapParsedLines(root, prepared);
+
+    function toTree(node) {
+        const flattenLists = nodes => nodes.reduce((out, item) =>
+            out.concat(['bullet_list', 'ordered_list'].includes(item.t) ? flattenLists(item.c || []) : [item]), []);
+        node.c = flattenLists(node.c || []);
+        const source = summaryMarkdown.sourceNodeContent(node, prepared);
+        return {
+            sourceStartLine: node.t === 'root' ? -1 : (node.p?.lines?.[0] ?? -1),
+            id: source.stableId || '',
+            text: source.text,
+            children: (node.c || []).map(toTree)
+        };
+    }
+
+    const tree = toTree(root);
+    const countNodes = n => 1 + n.children.reduce((sum, c) => sum + countNodes(c), 0);
+    assert.equal(countNodes(tree), 16);
+    assert.equal(summaryMarkdown.findDroppedStructuralLines(md, tree).length, 0);
+
+    const formulaParent = tree.children[0].children[1];
+    assert.ok(formulaParent.text.includes('竞价推导：\n\n\n$$eCPM = 1000 \\times pCTR$$'));
+    assert.ok(formulaParent.text.endsWith('结论说明'));
+    assert.equal(formulaParent.children.length, 1);
+    assert.equal(formulaParent.children[0].text, '计价率\n整体贡献度=100%');
+    assert.equal(formulaParent.children[0].children[1].children[0].children[0].children[0].text, '实际计费=期望计费*mu');
+    assert.equal(tree.children[0].children[0].id, 'n-formula');
+    assert.equal(tree.children[1].id, 'n-rev');
+    assert.deepEqual(tree.children[1].children.map(c => c.text), ['曝光量', 'CTR']);
+});
+
+test('prepareMainMarkdown preserves consecutive blank lines inside code fences and ignores thematic breaks', () => {
+    const { Transformer } = require('../src/markmapLib/markmap-lib/dist/browser/index.js');
+    const transformer = new Transformer();
+    const md = [
+        '# Root',
+        '- Code node',
+        '  ```js',
+        '  const a = 1;',
+        '',
+        '',
+        '  const b = 2;',
+        '  ```',
+        '\t- Child',
+        '- Divider node',
+        '  - - -',
+        '  after rule'
+    ].join('\n');
+
+    const prepared = summaryMarkdown.prepareMainMarkdown(md);
+    const { root } = transformer.transform(prepared.text);
+    summaryMarkdown.remapParsedLines(root, prepared);
+    function toTree(node) {
+        const flattenLists = nodes => nodes.reduce((out, item) =>
+            out.concat(['bullet_list', 'ordered_list'].includes(item.t) ? flattenLists(item.c || []) : [item]), []);
+        node.c = flattenLists(node.c || []);
+        const source = summaryMarkdown.sourceNodeContent(node, prepared);
+        return {
+            sourceStartLine: node.t === 'root' ? -1 : (node.p?.lines?.[0] ?? -1),
+            text: source.text,
+            children: (node.c || []).map(toTree)
+        };
+    }
+    const tree = toTree(root);
+    assert.equal(summaryMarkdown.findDroppedStructuralLines(md, tree).length, 0);
+    assert.ok(tree.children[0].text.includes('const a = 1;\n\n\nconst b = 2;'));
+    assert.equal(tree.children[0].children[0].text, 'Child');
+});
+
+test('applyFullTextMarkdown blocks unparsed structural lines to prevent silent node loss', () => {
+    const { Transformer } = require('../src/markmapLib/markmap-lib/dist/browser/index.js');
+    const pagesModel = load('src/pages/model.ts');
+    const relationsModel = load('src/relations/model.ts');
+    const layoutConfig = load('src/mindmap/layout-config.ts');
+    const themeConfig = load('src/mindmap/theme-config.ts');
+    const boundariesModel = load('src/boundaries/model.ts');
+    const graftsModel = load('src/grafts/model.ts');
+    const pagesDocument = load('src/pages/document.ts', {
+        '../relations/model': relationsModel,
+        '../summary/markdown': summaryMarkdown,
+        '../mindmap/layout-config': layoutConfig,
+        '../mindmap/theme-config': themeConfig,
+        '../boundaries/model': boundariesModel,
+        './model': pagesModel
+    });
+    const MindMapView = load('src/MindMapView.ts', {
+        obsidian: { TextFileView: class {}, Notice: function () {}, Menu: class {}, Scope: class {}, MarkdownRenderer: {}, Modal: class {}, TFile: class {} },
+        './mindmap/mindmap': { default: class {} },
+        './mindmap/INode': { default: class {} },
+        './MindMapToolbar': { default: class {} },
+        './MindMapPanel': { default: class {} },
+        './MindMapOutline': { default: class {} },
+        './mindmap/search-bar': { default: class {} },
+        './mindmap/shortcuts-modal': { default: class {} },
+        './mindmap/icon-panel': { default: class {} },
+        './mindmap/minimap': { default: class {} },
+        './mindmap/status-capsule': { default: class {} },
+        './mindmap/recent-maps': { default: class {} },
+        './PageTabs': { default: class {} },
+        './pages/model': pagesModel,
+        './pages/document': pagesDocument,
+        './pages/serialize': serialize,
+        './summary/markdown': summaryMarkdown,
+        './relations/model': relationsModel,
+        './grafts/model': graftsModel,
+        './boundaries/model': boundariesModel,
+        './mindmap/layout-config': layoutConfig,
+        './mindmap/theme-config': themeConfig,
+        './markmapLib/markmap-lib': { Transformer },
+        'randomcolor': () => '#3b82f6',
+        './lang/helpers': { t: k => k },
+        'dom-to-image': {},
+        './dom-to-image-more.js': {}
+    }).MindMapView;
+
+    const view = Object.create(MindMapView.prototype);
+    let saves = 0;
+    view.file = { path: 'Raw/test.md' };
+    view.plugin = { settings: { headLevel: 2 } };
+    view.app = { workspace: { getActiveFile: () => ({ basename: 'test' }) } };
+    view.renderActivePage = () => {};
+    view.requestSave = () => { saves++; };
+    view.clear = () => {};
+    view.setViewData('---\nmindmap-plugin: basic\n---\n\n# Root\n- Initial', false);
+    view.mindmap = {
+        root: null,
+        relations: { markdown: () => '', snapshot: () => [] },
+        summaries: { markdown: () => '', data: () => [] },
+        boundaries: { markdown: () => '', snapshot: () => [] },
+        grafts: { markdown: () => '' }
+    };
+
+    // Unindented paragraph after a blank line breaks the list so `\t- Lost child` is swallowed
+    const broken = '# Root\n- Parent\n\nunindented paragraph\n\t- Lost child';
+    const blocked = view.applyFullTextMarkdown(broken);
+    assert.equal(blocked.ok, false);
+    assert.ok(blocked.error.includes('Unparsed outline lines'));
+    assert.ok(blocked.error.includes('L5'));
+    assert.equal(saves, 0);
+    assert.ok(view.pageDocument.active().tree.includes('- Initial'));
+
+    // Multi-blank-line list item with indented continuation now parses cleanly and succeeds
+    const valid = '---\n\nmindmap-plugin: basic\n\n---\n\n# Root\n- Parent\n  \n  \n  $$x=1$$\n\t- Kept child';
+    const applied = view.applyFullTextMarkdown(valid);
+    assert.equal(applied.ok, true);
+    assert.equal(saves, 1);
+    assert.ok(view.pageDocument.active().tree.includes('\t- Kept child'));
+});
