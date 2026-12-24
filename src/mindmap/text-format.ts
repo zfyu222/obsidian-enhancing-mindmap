@@ -130,6 +130,24 @@ function currentEditorRange(map: any, node: any, saved: EditorRange) {
         node.contentEl.innerText.replace(/\r\n/g, '\n') === saved.text;
 }
 
+/** Replace a validated selection range inside an active node editor and keep edit mode focused. */
+export function replaceEditorRange(map: any, node: any, saved: EditorRange, replacement: string): boolean {
+    if (!currentEditorRange(map, node, saved)) return false;
+    const clean = String(replacement ?? '').replace(/\r\n?/g, '\n');
+    const next = saved.text.slice(0, saved.start) + clean + saved.text.slice(saved.end);
+    node.contentEl.innerText = next;
+    node.contentEl.focus?.();
+    const caret = saved.start + clean.length;
+    try {
+        selectEditorOffsets(node.contentEl, caret, caret);
+    } catch (_) {}
+    node.clearCacheData?.();
+    node.refreshBox?.();
+    map.emit?.('renderEditNode', {});
+    map.emit?.('toolbarChange');
+    return true;
+}
+
 export function copyEditorStyle(map: any, node: any, saved: EditorRange) {
     if (!currentEditorRange(map, node, saved)) return false;
     const style = copyInlineTextStyle(saved.text, saved.start, saved.end);
@@ -449,6 +467,16 @@ export default class TextFormatMenu {
                 action(t('Copy selected branch as image'), () => { void this.map.view.copyImageToClipboard(2, true); });
             }
         } else {
+            action(t('Copy'), () => {
+                if (this.map.copyEditorSelection) void this.map.copyEditorSelection(node, saved, editing);
+                else void navigator.clipboard?.writeText?.(saved.text.slice(saved.start, saved.end));
+            });
+            if (editing) {
+                action(t('Cut'), () => void this.map.cutEditorSelection?.(node, saved));
+                action(t('Paste'), () => void this.map.pasteIntoEditorSelection?.(node, saved, false));
+                action(t('Paste text only'), () => void this.map.pasteIntoEditorSelection?.(node, saved, true));
+            }
+            addSeparator(menu);
             action(t('Add highlight keyword'), () => {
                 if (this.map.getNodeById(node.getId()) === node && !!node.data.isEdit === editing && node.contentEl.innerText.replace(/\r\n/g, '\n') === saved.text)
                     this.map.highlights?.add(saved.text.slice(saved.start, saved.end));

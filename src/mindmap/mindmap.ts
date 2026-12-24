@@ -13,7 +13,7 @@ import BoundaryManager from '../boundaries/manager'
 import GraftManager from '../grafts/manager'
 import KeywordHighlighter from './keyword-highlights'
 import ViewHistory from './view-history'
-import TextFormatMenu from './text-format'
+import TextFormatMenu, { editorSelection, replaceEditorRange, selectEditorOffsets } from './text-format'
 import NodeNotePopover, { NotePopoverMode } from './NodeNotePopover'
 import MindMapSearchBar from './search-bar'
 import ShortcutsModal from './shortcuts-modal'
@@ -4087,10 +4087,22 @@ export default class MindMap {
         if (!data) return;
         const images = extractClipboardImages(data);
         const editorNode = this.editNode?.data.isEdit ? this.editNode : (this.selectNode?.data.isEdit ? this.selectNode : null);
-        if (editorNode && this.isNodeEditorTarget(element) && images.length) {
-            evt.preventDefault(); evt.stopImmediatePropagation();
-            void this.pasteImagesIntoEditor(editorNode, images);
-            return;
+        if (editorNode && this.isNodeEditorTarget(element)) {
+            if (images.length) {
+                evt.preventDefault(); evt.stopImmediatePropagation();
+                void this.pasteImagesIntoEditor(editorNode, images);
+                return;
+            }
+            const rawText = data.getData('text/plain');
+            if (rawText && parseSubtree(rawText, uuid)) {
+                const saved = typeof editorSelection === 'function' ? editorSelection(editorNode.contentEl) : null;
+                const plain = extractPlainPasteText(rawText, parseSubtree);
+                if (saved && plain && typeof replaceEditorRange === 'function') {
+                    evt.preventDefault(); evt.stopImmediatePropagation();
+                    replaceEditorRange(this, editorNode, saved, plain);
+                    return;
+                }
+            }
         }
         if (!this.canPasteTo(this.selectNode || this.root) ||
             (element ? !this.containerEL.contains(element) : !this.isFocused) ||
@@ -4137,6 +4149,79 @@ export default class MindMap {
             await this.pasteContent(text, images, target);
         } catch (_) {
             new Notice('Unable to paste clipboard content into the mind map.');
+        }
+    }
+
+    async copyEditorSelection(node: INode, saved: { text: string; start: number; end: number }, editing: boolean): Promise<boolean> {
+        if (!node || this.getNodeById(node.getId()) !== node || !!node.data.isEdit !== editing) return false;
+        const current = node.contentEl.innerText.replace(/\r\n/g, '\n');
+        if (current !== saved.text) return false;
+        const selected = saved.text.slice(saved.start, saved.end);
+        try {
+            await navigator.clipboard.writeText(selected);
+            if (editing) {
+                node.contentEl.focus?.();
+                try { selectEditorOffsets(node.contentEl, saved.start, saved.end); } catch (_) {}
+            }
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    async cutEditorSelection(node: INode, saved: { text: string; start: number; end: number }): Promise<boolean> {
+        if (!node || this.isComposing || this.getNodeById(node.getId()) !== node || !node.data.isEdit) return false;
+        const current = node.contentEl.innerText.replace(/\r\n/g, '\n');
+        if (current !== saved.text) return false;
+        const selected = saved.text.slice(saved.start, saved.end);
+        try {
+            await navigator.clipboard.writeText(selected);
+            return replaceEditorRange(this, node, saved, '');
+        } catch (_) {
+            return false;
+        }
+    }
+
+    async pasteIntoEditorSelection(node: INode, saved: { text: string; start: number; end: number }, plainOnly = false): Promise<boolean> {
+        if (!node || this.isComposing || this.getNodeById(node.getId()) !== node || !node.data.isEdit) return false;
+        try {
+            let text = '';
+            const images: Blob[] = [];
+            const clipboard = navigator.clipboard as typeof navigator.clipboard & {
+                read?: () => Promise<Array<{ types: string[]; getType(type: string): Promise<Blob> }>>;
+            };
+            if (!plainOnly && typeof clipboard?.read === 'function') {
+                try {
+                    for (const item of await clipboard.read()) {
+                        if (item.types.includes('text/plain')) text += await (await item.getType('text/plain')).text();
+                        const imageType = item.types.find(type => type.startsWith('image/'));
+                        if (imageType) images.push(await item.getType(imageType));
+                    }
+                } catch (_) {
+                    if (typeof clipboard?.readText === 'function') text = await clipboard.readText();
+                }
+            } else if (typeof clipboard?.readText === 'function') {
+                text = await clipboard.readText();
+            } else if (typeof clipboard?.read === 'function') {
+                for (const item of await clipboard.read()) {
+                    if (item.types.includes('text/plain')) text += await (await item.getType('text/plain')).text();
+                }
+            }
+
+            if (this.getNodeById(node.getId()) !== node || !node.data.isEdit) return false;
+            if (!plainOnly && images.length) {
+                await this.pasteImagesIntoEditor(node, images);
+                return true;
+            }
+            const plain = extractPlainPasteText(text, parseSubtree);
+            if (!plain) {
+                new Notice(t('Clipboard has no text'));
+                return false;
+            }
+            return replaceEditorRange(this, node, saved, plain);
+        } catch (_) {
+            new Notice('Unable to paste clipboard content into the mind map.');
+            return false;
         }
     }
 

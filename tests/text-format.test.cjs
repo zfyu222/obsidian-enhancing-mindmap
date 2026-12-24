@@ -59,3 +59,86 @@ test('saved text formatting rejects stale ranges, detached nodes and IME without
  node.contentEl.innerText='word';map.isComposing=true;assert.equal(applyEditorStyle(map,node,saved,'bold'),false);
  map.isComposing=false;map.getNodeById=()=>null;assert.equal(applyEditorStyle(map,node,saved,'bold'),false);assert.equal(edits,0);
 });
+
+test('editor text selection supports copy, cut, paste, and paste-text-only including select-all replacement', async () => {
+ const {replaceEditorRange}=moduleObject.exports;
+ const load=(file,deps={},extra={})=>{
+  const m={exports:{}};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module:m,exports:m.exports,require:id=>deps[id]||{},console,setTimeout,clearTimeout,...extra});
+  return m.exports;
+ };
+ const selection=load('src/mindmap/selection.ts');
+ const clipboard=load('src/mindmap/clipboard.ts',{'./selection':selection});
+ const nodeImages=load('src/mindmap/node-images.ts');
+ const textFormat=load('src/mindmap/text-format.ts',{
+  obsidian:{Notice:class{}},
+  '../lang/helpers':{t:x=>x},
+  './style-clipboard':{styleClipboard:{}},
+  './text-presets':{copyInlineTextStyle:()=>null,pasteInlineTextStyle:()=>null}
+ });
+ let clipText='';
+ let clipItems=[];
+ const MindMap=load('src/mindmap/mindmap.ts',{
+  './layout-config':load('src/mindmap/layout-config.ts'),
+  './drag-drop':load('src/mindmap/drag-drop.ts'),
+  './node-images':nodeImages,
+  './image-lightbox':{default:class{}},
+  './text-format':textFormat,
+  './clipboard':clipboard,
+  './selection':selection,
+  obsidian:{Notice:class{},Platform:{isDesktop:true}},
+  'src/lang/helpers':{t:x=>x}
+ },{
+  navigator:{
+   clipboard:{
+    writeText:async t=>{clipText=t;},
+    readText:async ()=>clipText,
+    read:async ()=>clipItems
+   }
+  }
+ }).default;
+
+ const map=Object.create(MindMap.prototype);
+ const pastedImages=[];
+ const node={
+  getId:()=> 'n1',
+  data:{id:'n1',text:'全部节点文字',isEdit:true},
+  contentEl:{innerText:'全部节点文字',focus(){}},
+  clearCacheData(){},
+  refreshBox(){},
+  appendPastedImagesInEdit(embeds){pastedImages.push(...embeds);}
+ };
+ Object.assign(map,{
+  editNode:node,
+  selectNode:node,
+  isComposing:false,
+  view:{saveImageAttachment:async ()=>'![[Assets/shot.png]]'},
+  getNodeById:id=>id==='n1'?node:null,
+  emit(){}
+ });
+
+ // 1. Copy all selected text
+ const allRange={text:'全部节点文字',start:0,end:6};
+ assert.equal(await map.copyEditorSelection(node,allRange,true),true);
+ assert.equal(clipText,'全部节点文字');
+
+ // 2. Cut all selected text
+ assert.equal(await map.cutEditorSelection(node,allRange),true);
+ assert.equal(clipText,'全部节点文字');
+ assert.equal(node.contentEl.innerText,'');
+
+ // 3. Paste text only ignores clipboard image and unwraps internal node JSON
+ clipText=JSON.stringify({type:'copyNode',text:[{id:'a',pid:null,text:'替换后的纯文本',stylePreset:'重点'}]});
+ clipItems=[{types:['image/png','text/plain'],getType:async type=>type==='image/png'?{type:'image/png'}:{text:async ()=>clipText}}];
+ node.contentEl.innerText='旧文字';
+ assert.equal(await map.pasteIntoEditorSelection(node,{text:'旧文字',start:0,end:3},true),true);
+ assert.equal(node.contentEl.innerText,'替换后的纯文本');
+ assert.equal(pastedImages.length,0);
+
+ // 4. Regular Paste attaches clipboard image into editor
+ assert.equal(await map.pasteIntoEditorSelection(node,{text:'替换后的纯文本',start:0,end:7},false),true);
+ assert.deepEqual(pastedImages,['![[Assets/shot.png]]']);
+
+ // 5. replaceEditorRange rejects stale text
+ assert.equal(replaceEditorRange(map,node,{text:'过期内容',start:0,end:2},'x'),false);
+});
