@@ -170,3 +170,30 @@ test('blank canvas click auto-collapses both MindMapPanel and MindMapIconPanel',
   assert.equal(iconPanel.isOpen, false);
   iconPanel.destroy();
 });
+
+test('root node CSS avoids white-on-white dark-mode inner box across default and all curated themes', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'styles.css'), 'utf8');
+  const theme = loadTs('src/mindmap/theme-config.ts');
+  const baseRootRule = css.match(/\.mm-node\.mm-root\s+\.mm-node-content\s*\{([^}]*)\}/);
+  assert.ok(baseRootRule, 'base .mm-node.mm-root .mm-node-content rule should exist');
+  assert.ok(!/background(?:-color)?\s*:\s*(?:white|#fff(?:fff)?)\b/i.test(baseRootRule[1]),
+    'base root node content must not hardcode a white background that washes out white text in dark mode');
+  assert.ok(!/\.theme-light\s+\.mm-node\.mm-root\s+\.mm-node-content\s*\{/.test(css),
+    'legacy .theme-light root content rule must not override curated themes with higher specificity');
+
+  const resetRule = css.match(/:where\(([\s\S]*?)\)\s+\.mm-node\.mm-root:where\(:not\(\.mm-summary-node\):not\(\.mm-edit-node\):not\(\.mm-box-fill\)\)\s*>\s*\.mm-node-content\s*\{([^}]*)\}/);
+  assert.ok(resetRule, 'curated themes must reset .mm-root > .mm-node-content background');
+  assert.match(resetRule[2], /background\s*:\s*transparent\b/);
+  for (const def of theme.THEME_PRESETS) {
+    if (def.id === 'default') continue;
+    assert.ok(resetRule[1].includes(`.mm-theme-${def.id}`), `curated theme reset should include .mm-theme-${def.id}`);
+    assert.ok(
+      css.includes(`.mm-theme-${def.id} .mm-root:where(:not(.mm-summary-node):not(.mm-box-fill))`),
+      `.mm-theme-${def.id} root style should exclude summary and custom box-fill nodes`
+    );
+    assert.ok(
+      css.includes(`.mm-theme-${def.id} .mm-root:where(:not(.mm-summary-node):not(.mm-edit-node):not(.mm-preset-color)) > .mm-node-content`),
+      `.mm-theme-${def.id} root content color should exclude summary, editing, and preset-color nodes`
+    );
+  }
+});
