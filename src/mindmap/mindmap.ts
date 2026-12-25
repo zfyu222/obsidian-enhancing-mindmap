@@ -13,7 +13,7 @@ import BoundaryManager from '../boundaries/manager'
 import GraftManager from '../grafts/manager'
 import KeywordHighlighter from './keyword-highlights'
 import ViewHistory from './view-history'
-import TextFormatMenu, { editorSelection, replaceEditorRange, selectEditorOffsets } from './text-format'
+import TextFormatMenu, { editorSelection, insertPlainTextInEditor, replaceEditorRange, selectEditorOffsets } from './text-format'
 import NodeNotePopover, { NotePopoverMode } from './NodeNotePopover'
 import MindMapSearchBar from './search-bar'
 import ShortcutsModal from './shortcuts-modal'
@@ -4096,12 +4096,24 @@ export default class MindMap {
                 return;
             }
             const rawText = data.getData('text/plain');
-            if (rawText && parseSubtree(rawText, uuid)) {
-                const saved = typeof editorSelection === 'function' ? editorSelection(editorNode.contentEl) : null;
-                const plain = extractPlainPasteText(rawText, parseSubtree);
-                if (saved && plain && typeof replaceEditorRange === 'function') {
+            const html = rawText ? '' : (data.getData('text/html') || '');
+            if (rawText || html) {
+                let plain = '';
+                if (rawText && parseSubtree(rawText, uuid)) {
+                    plain = extractPlainPasteText(rawText, parseSubtree);
+                } else if (rawText) {
+                    plain = rawText.replace(/\r\n?/g, '\n');
+                } else if (html) {
+                    const doc = editorNode.contentEl?.ownerDocument || (typeof document !== 'undefined' ? document : null);
+                    if (doc?.createElement) {
+                        const tpl = doc.createElement('template');
+                        tpl.innerHTML = html;
+                        plain = (tpl.content.textContent || '').replace(/\r\n?/g, '\n');
+                    }
+                }
+                if (typeof insertPlainTextInEditor === 'function') {
                     evt.preventDefault(); evt.stopImmediatePropagation();
-                    replaceEditorRange(this, editorNode, saved, plain);
+                    if (plain) insertPlainTextInEditor(this, editorNode, plain);
                     return;
                 }
             }

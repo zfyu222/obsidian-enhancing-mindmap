@@ -68,6 +68,14 @@ export function formatSelection(text: string, start: number, end: number, style:
     return { text: before + selected + after, start: before.length, end: before.length + selected.length };
 }
 
+function prefixLength(editor: HTMLElement, container: Node, offset: number): number {
+    const prefix = editor.ownerDocument.createRange(); prefix.selectNodeContents(editor); prefix.setEnd(container, offset);
+    const clone = editor.ownerDocument.createElement('div');
+    clone.style.cssText = 'position:fixed;left:-100000px;top:0;white-space:pre-wrap;opacity:0;pointer-events:none';
+    clone.appendChild(prefix.cloneContents()); editor.ownerDocument.body.appendChild(clone);
+    const length = clone.innerText.replace(/\r\n/g, '\n').length; clone.remove(); return length;
+}
+
 // Render cloned prefixes to count hard line breaks in contenteditable DOM,
 // including <br> and the <div> elements browsers insert while typing.
 export function editorSelection(editor: HTMLElement) {
@@ -75,16 +83,33 @@ export function editorSelection(editor: HTMLElement) {
     if (!selection?.rangeCount || selection.isCollapsed) return null;
     const range = selection.getRangeAt(0);
     if (!editor.contains(range.startContainer) || !editor.contains(range.endContainer)) return null;
-    const prefixLength = (container: Node, offset: number) => {
-        const prefix = editor.ownerDocument.createRange(); prefix.selectNodeContents(editor); prefix.setEnd(container, offset);
-        const clone = editor.ownerDocument.createElement('div');
-        clone.style.cssText = 'position:fixed;left:-100000px;top:0;white-space:pre-wrap;opacity:0;pointer-events:none';
-        clone.appendChild(prefix.cloneContents()); editor.ownerDocument.body.appendChild(clone);
-        const length = clone.innerText.replace(/\r\n/g, '\n').length; clone.remove(); return length;
-    };
     const text = editor.innerText.replace(/\r\n/g, '\n');
-    const start = prefixLength(range.startContainer, range.startOffset), end = prefixLength(range.endContainer, range.endOffset);
+    const start = prefixLength(editor, range.startContainer, range.startOffset), end = prefixLength(editor, range.endContainer, range.endOffset);
     return start < end && end <= text.length ? { text, start, end } : null;
+}
+
+/** Return the active editor range (collapsed or non-collapsed), or null if selection is outside editor. */
+function editorCaretOrSelection(editor: HTMLElement): EditorRange | null {
+    const text = String(editor.innerText ?? '').replace(/\r\n?/g, '\n');
+    const selection = editor.ownerDocument?.defaultView?.getSelection?.();
+    if (selection?.rangeCount) {
+        const range = selection.getRangeAt(0);
+        if (editor.contains(range.startContainer) && editor.contains(range.endContainer)) {
+            const start = Math.min(text.length, prefixLength(editor, range.startContainer, range.startOffset));
+            const end = Math.min(text.length, prefixLength(editor, range.endContainer, range.endOffset));
+            return start <= end ? { text, start, end } : { text, start: end, end: start };
+        }
+        return null;
+    }
+    return { text, start: text.length, end: text.length };
+}
+
+/** Insert plain text at the current caret/selection inside an active node editor, stripping rich HTML formatting. */
+export function insertPlainTextInEditor(map: any, node: any, text: string): boolean {
+    if (!node?.contentEl || map.isComposing || map.getNodeById(node.getId()) !== node || !node.data.isEdit) return false;
+    const saved = editorCaretOrSelection(node.contentEl);
+    if (!saved) return false;
+    return replaceEditorRange(map, node, saved, text);
 }
 
 export function selectEditorOffsets(editor: HTMLElement, start: number, end: number) {

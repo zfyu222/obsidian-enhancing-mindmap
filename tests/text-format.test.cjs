@@ -142,3 +142,84 @@ test('editor text selection supports copy, cut, paste, and paste-text-only inclu
  // 5. replaceEditorRange rejects stale text
  assert.equal(replaceEditorRange(map,node,{text:'过期内容',start:0,end:2},'x'),false);
 });
+
+test('appPaste inside editing node inserts plain text only (including collapsed caret, HTML-only, and internal JSON) and styles.css protects edit-node text contrast',()=>{
+ const {insertPlainTextInEditor}=moduleObject.exports;
+ const load=(file,deps={})=>{
+  const m={exports:{}};
+  const source=fs.readFileSync(file,'utf8');
+  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{
+   module:m,exports:m.exports,
+   require:id=>deps[id]||{},
+   setTimeout,clearTimeout
+  });
+  return m.exports;
+ };
+ const clipboard=load('src/mindmap/clipboard.ts');
+ const nodeImages=load('src/mindmap/node-images.ts');
+ const MindMap=load('src/mindmap/mindmap.ts',{
+  './text-format':{editorSelection:()=>null,insertPlainTextInEditor,replaceEditorRange:moduleObject.exports.replaceEditorRange,selectEditorOffsets:()=>{}},
+  './clipboard':clipboard,
+  './node-images':nodeImages,
+  '../MindMapView':{uuid:()=>'u1'},
+  'obsidian':{Notice:class{},Platform:{isDesktop:true}},
+  'src/lang/helpers':{t:x=>x}
+ }).default;
+
+ const editorEl={
+  innerText:'前文',
+  contains(t){return t===editorEl;},
+  focus(){},
+  ownerDocument:{
+   createElement:tag=>tag==='template'?{set innerHTML(v){this.content={textContent:v.replace(/<[^>]+>/g,'')};},content:{textContent:''}}:{},
+   defaultView:{getSelection:()=>null}
+  }
+ };
+ const node={data:{id:'n1',text:'前文',isEdit:true},getId:()=>'n1',contentEl:editorEl,clearCacheData(){},refreshBox(){}};
+ const map=Object.create(MindMap.prototype);
+ Object.assign(map,{editNode:node,selectNode:node,isComposing:false,getNodeById:id=>id==='n1'?node:null,emit(){}});
+
+ // 1. Rich HTML + plain text paste at collapsed caret strips dark HTML styles
+ let prevented=false,stopped=false;
+ map.appPaste({
+  defaultPrevented:false,target:editorEl,
+  clipboardData:{
+   files:[],items:[],
+   getData:type=>type==='text/plain'?'深色网页文字':(type==='text/html'?'<span style="color:#000000;background:#fff">深色网页文字</span>':'')
+  },
+  preventDefault(){prevented=true;},
+  stopImmediatePropagation(){stopped=true;}
+ });
+ assert.equal(prevented,true);
+ assert.equal(stopped,true);
+ assert.equal(editorEl.innerText,'前文深色网页文字');
+
+ // 2. Internal mindmap subtree JSON unwraps to plain text even with collapsed caret
+ prevented=false;
+ editorEl.innerText='';
+ const internalJson=JSON.stringify({type:'copyNode',text:[{id:'a',pid:null,text:'节点A'},{id:'b',pid:'a',text:'节点B'}]});
+ map.appPaste({
+  defaultPrevented:false,target:editorEl,
+  clipboardData:{files:[],items:[],getData:type=>type==='text/plain'?internalJson:''},
+  preventDefault(){prevented=true;},
+  stopImmediatePropagation(){}
+ });
+ assert.equal(prevented,true);
+ assert.equal(editorEl.innerText,'节点A\n节点B');
+
+ // 3. HTML-only clipboard strips tags and inserts plain text
+ prevented=false;
+ editorEl.innerText='前缀 ';
+ map.appPaste({
+  defaultPrevented:false,target:editorEl,
+  clipboardData:{files:[],items:[],getData:type=>type==='text/html'?'<p style="color:#222">纯HTML文字</p>':''},
+  preventDefault(){prevented=true;},
+  stopImmediatePropagation(){}
+ });
+ assert.equal(prevented,true);
+ assert.equal(editorEl.innerText,'前缀 纯HTML文字');
+
+ // 4. CSS defense-in-depth ensures descendants inside editing node inherit readable text color and transparent bg
+ const css=fs.readFileSync('styles.css','utf8');
+ assert.match(css,/\.mm-node\.mm-edit-node\s+\.mm-node-content\s*\*\s*\{[^}]*color:\s*inherit\s*!important;[^}]*background-color:\s*transparent\s*!important;/);
+});

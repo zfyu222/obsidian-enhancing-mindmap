@@ -853,6 +853,11 @@ div.workspace-leaf-content[data-type="mindmap"] .livesync-status {
     color:white;
 }
 
+.mm-node.mm-edit-node .mm-node-content *{
+    color: inherit !important;
+    background-color: transparent !important;
+}
+
 .theme-light .mm-node.mm-edit-node .mm-node-content{
   background-color: white;
   color:#333
