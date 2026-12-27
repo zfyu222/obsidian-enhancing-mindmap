@@ -12,12 +12,12 @@ function visit(node) {
     ts.forEachChild(node, visit);
 }
 visit(bundle);
-const code = ['validateRelations','normalizeNodeBoxStyle', 'normalizeNodeStyle', 'effectiveNodeStyle', 'validPresetName', 'normalizePresets', 'findPreset', 'renamePreset', 'styleMarker', 'readStyleMarker', 'applyNodeStyle', '__awaiter', 'clipboardAction', 'selectionRoots', 'containsNode', 'selectionRect', 'intersectsRect', 'MindMap'].map(name => {
+const code = ['validateRelations','normalizeNodeBoxStyle', 'normalizeNodeStyle', 'effectiveNodeStyle', 'validPresetName', 'normalizePresets', 'findPreset', 'renamePreset', 'styleMarker', 'readStyleMarker', 'applyNodeStyle', '__awaiter', 'clipboardAction', 'selectionRoots', 'containsNode', 'selectionRect', 'intersectsRect', 'Command', 'SetLevelExpansion', 'MindMap'].map(name => {
     assert.ok(declarations.has(name), `Release bundle missing ${name}`);
     return declarations.get(name);
 }).join('\n');
 const bundleDocument = { body: {}, documentElement: {} };
-const MindMap = vm.runInNewContext(`${code}\nMindMap`, { document: bundleDocument, MindMapView: class {}, uuid: () => `fresh-${Math.random()}`, Notice: class {} });
+const { MindMap, SetLevelExpansion } = vm.runInNewContext(`${code}\n({ MindMap, SetLevelExpansion })`, { document: bundleDocument, MindMapView: class {}, uuid: () => `fresh-${Math.random()}`, Notice: class {} });
 const map = Object.create(MindMap.prototype);
 map.isFocused = true;
 map.view = { app: { workspace: { getActiveViewOfType: () => map.view } } };
@@ -234,3 +234,65 @@ macFindMap.appKeydown(macEvt);
 assert.equal(macEvt.defaultPrevented, true);
 assert.equal(macFound, true);
 console.log('Release bundle P0/P1 shortcuts, Mac Cmd+F body-focus, and spacebar hand-pan checks passed.');
+
+// Exercise single-node N-level expand/collapse API in the built release bundle.
+assert.equal(typeof MindMap.prototype.getNodeExpansionMetrics, 'function');
+assert.equal(typeof MindMap.prototype.expandNodeChildrenLevels, 'function');
+assert.equal(typeof MindMap.prototype.collapseNodeChildrenLevels, 'function');
+const lvlMap = Object.create(MindMap.prototype);
+const lvlStack = [];
+const lvlExec = {
+    history: {
+        execute(cmd) {
+            assert.ok(cmd instanceof SetLevelExpansion);
+            if (cmd.execute()) lvlStack.push(cmd);
+        }
+    },
+    undo() { lvlStack.pop()?.undo(); }
+};
+const makeLvlNode = (id, parent = null) => {
+    const n = {
+        data: { id, text: id, isRoot: !parent },
+        parent,
+        children: [],
+        isExpand: true,
+        isHide: false,
+        getId: () => id,
+        clearCacheData() {},
+        isShow() { return !this.isHide; },
+        show() { this.isHide = false; },
+        hide() { this.isHide = true; },
+        expand() { this.isExpand = true; const s = x => { x.show(); if (x.isExpand) x.children.forEach(s); }; s(this); },
+        collapse() { this.isExpand = false; const h = x => { x.hide(); if (x.isExpand) x.children.forEach(h); }; this.children.forEach(h); }
+    };
+    if (parent) parent.children.push(n);
+    return n;
+};
+lvlMap.root = makeLvlNode('r');
+const lA = makeLvlNode('a', lvlMap.root);
+const lA1 = makeLvlNode('a1', lA);
+const lA11 = makeLvlNode('a11', lA1);
+lvlMap.exec = lvlExec;
+lvlMap.selectedNodes = [lA];
+lvlMap.selectNode = lA;
+lvlMap.getSelectedNodes = () => lvlMap.selectedNodes;
+lvlMap.setSelectedNodes = (nodes, primary) => { lvlMap.selectedNodes = nodes; lvlMap.selectNode = primary || nodes[0]; };
+lvlMap.getNodeById = id => [lvlMap.root, lA, lA1, lA11].find(n => n.data.id === id) || null;
+lvlMap.finishEditingForHistory = () => {};
+lvlMap.emit = () => {};
+lvlMap.refresh = () => {};
+lA.collapse();
+assert.equal(lvlMap.getNodeExpansionMetrics(lA).maxExpandableSteps, 2);
+assert.equal(lvlMap.expandNodeChildrenLevels(lA, 1), true);
+assert.equal(lA.isExpand, true);
+assert.equal(lA1.isExpand, false);
+assert.equal(lA11.isHide, true);
+assert.equal(lvlMap.collapseNodeChildrenLevels(lA, 1), true);
+assert.equal(lA.isExpand, false);
+lvlExec.undo();
+assert.equal(lA.isExpand, true);
+assert.equal(lA1.isExpand, false);
+lvlExec.undo();
+assert.equal(lA.isExpand, false);
+assert.equal(lA1.isExpand, true);
+console.log('Release bundle single-node N-level expand/collapse checks passed.');

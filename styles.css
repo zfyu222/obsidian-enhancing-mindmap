@@ -2969,6 +2969,45 @@ div.workspace-leaf-content[data-type="mindmap"] .livesync-status {
   background: var(--background-modifier-hover);
   color: var(--text-accent);
 }
+.mm-text-format-menu .mm-menu-submenu-trigger {
+  justify-content: space-between;
+}
+.mm-menu-level-custom {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+}
+.mm-menu-level-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.mm-menu-level-input {
+  width: 52px;
+  height: 26px;
+  padding: 2px 6px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  background: var(--background-primary);
+  color: var(--text-normal);
+  font-size: 12px;
+}
+.mm-menu-level-input:focus {
+  outline: none;
+  border-color: var(--interactive-accent);
+}
+.mm-text-format-menu .mm-menu-level-apply {
+  width: auto;
+  min-height: 26px;
+  padding: 2px 10px;
+  margin: 0;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: 12px;
+  white-space: nowrap;
+}
 
 /* Node Markdown notes */
 .mm-node-note-btn {

@@ -610,6 +610,24 @@ export class SetLevelExpansion extends Command {
             }
         }
         if (this.mind.root && !this.mind.root.isExpand) this.mind.root.expand();
+        // Defensive guard: ensure expanded descendants inside a collapsed ancestor never stay visible.
+        const hideSubtree = (cur: INode) => {
+            cur.hide?.();
+            if (cur.children?.length) {
+                for (let i = 0; i < cur.children.length; i++) hideSubtree(cur.children[i]);
+            }
+        };
+        for (const item of this.changes) {
+            const expand = useAfter ? item.after : item.before;
+            if (!expand || typeof item.node.hide !== 'function') continue;
+            let ancestor = item.node.parent;
+            let hiddenByAncestor = false;
+            while (ancestor) {
+                if (!ancestor.isExpand) { hiddenByAncestor = true; break; }
+                ancestor = ancestor.parent;
+            }
+            if (hiddenByAncestor) hideSubtree(item.node);
+        }
         this.refresh(this.mind);
     }
     execute(): boolean {

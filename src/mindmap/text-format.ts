@@ -269,6 +269,11 @@ export default class TextFormatMenu {
         }
     }
     private scheduleSubmenuClose(fromLevel: number) {
+        const active = this.element?.ownerDocument?.activeElement as HTMLElement | null;
+        if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') &&
+            this.submenus.slice(fromLevel).some(sub => sub.contains(active))) {
+            return;
+        }
         this.cancelSubmenuClose();
         this.submenuCloseTimer = setTimeout(() => {
             this.submenuCloseTimer = undefined;
@@ -325,15 +330,21 @@ export default class TextFormatMenu {
         };
         const action = (label: string, run: () => void, disabled = false) => addAction(menu, label, run, disabled);
         const addSeparator = (parent: HTMLElement) => { parent.appendChild(doc.createElement('div')).className = 'mm-text-format-separator'; };
-        const addSubmenu = (parent: HTMLElement, level: number, label: string, build: (submenu: HTMLElement) => void) => {
+        const addSubmenu = (parent: HTMLElement, level: number, label: string, build: (submenu: HTMLElement) => void, disabled = false) => {
             const trigger = doc.createElement('button');
             trigger.type = 'button';
             trigger.className = 'mm-menu-submenu-trigger';
+            trigger.disabled = disabled;
             trigger.setAttribute('role', 'menuitem');
             trigger.setAttribute('aria-haspopup', 'menu');
             const title = doc.createElement('span'); title.textContent = label;
             const arrow = doc.createElement('span'); arrow.className = 'mm-menu-arrow'; arrow.textContent = '▸';
             trigger.append(title, arrow);
+            if (disabled) {
+                trigger.addEventListener('mouseenter', () => this.closeSubmenus(level));
+                parent.appendChild(trigger);
+                return trigger;
+            }
             const open = () => {
                 this.cancelSubmenuClose();
                 if (this.submenuTriggers[level] === trigger && this.submenus[level]) return;
@@ -368,6 +379,74 @@ export default class TextFormatMenu {
             trigger.addEventListener('click', e => { e.stopPropagation(); open(); });
             parent.appendChild(trigger);
             return trigger;
+        };
+        const formatLevelLabel = (kind: 'expand' | 'collapse', n: number) =>
+            n === 1
+                ? t((kind === 'expand' ? 'Expand 1 level' : 'Collapse 1 level') as any)
+                : t((kind === 'expand' ? 'Expand {n} levels' : 'Collapse {n} levels') as any).replace('{n}', String(n));
+        const buildLevelSubmenu = (
+            submenu: HTMLElement,
+            kind: 'expand' | 'collapse',
+            maxSteps: number,
+            runLevels: (n: number) => void,
+            runAll: () => void
+        ) => {
+            const count = Math.min(maxSteps, 6);
+            for (let n = 1; n <= count; n++) {
+                const btn = addAction(submenu, formatLevelLabel(kind, n), () => runLevels(n));
+                btn.dataset.mmLevel = String(n);
+            }
+            addSeparator(submenu);
+            const allBtn = addAction(
+                submenu,
+                t((kind === 'expand' ? 'Expand all child nodes' : 'Collapse all child nodes') as any),
+                runAll
+            );
+            allBtn.dataset.mmLevel = 'all';
+            if (maxSteps > 6) {
+                addSeparator(submenu);
+                const row = doc.createElement('div');
+                row.className = 'mm-menu-level-custom';
+                const label = doc.createElement('span');
+                label.className = 'mm-menu-level-label';
+                label.textContent = t('Custom levels' as any);
+                const input = doc.createElement('input');
+                input.type = 'number';
+                input.className = 'mm-menu-level-input';
+                input.min = '1';
+                input.max = String(maxSteps);
+                input.value = String(Math.min(maxSteps, 7));
+                input.placeholder = 'N';
+                input.dataset.mmCustomLevel = kind;
+                input.setAttribute('aria-label', t('Custom levels' as any));
+                const apply = doc.createElement('button');
+                apply.type = 'button';
+                apply.className = 'mm-menu-level-apply';
+                apply.textContent = t('Apply' as any);
+                const submit = () => {
+                    const n = Math.floor(Number(input.value));
+                    if (Number.isFinite(n) && n >= 1) {
+                        this.close();
+                        runLevels(n);
+                    }
+                };
+                input.addEventListener('mousedown', e => e.stopPropagation());
+                input.addEventListener('click', e => e.stopPropagation());
+                input.addEventListener('keydown', e => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        submit();
+                    }
+                });
+                apply.addEventListener('mousedown', e => e.preventDefault());
+                apply.addEventListener('click', e => {
+                    e.stopPropagation();
+                    submit();
+                });
+                row.append(label, input, apply);
+                submenu.appendChild(row);
+            }
         };
         const buildFormatItems = (parent: HTMLElement, applyStyle: (style: string) => void) => {
             const button = (id: string, label: string, style: string, color?: string) => {
@@ -473,6 +552,38 @@ export default class TextFormatMenu {
                     this.map.setSelectedNodes([node], node);
                     this.map.iconPanel?.open('icon');
                 });
+                const expansionMetrics = this.map.getNodeExpansionMetrics?.(node);
+                if (expansionMetrics && (expansionMetrics.maxExpandableSteps > 0 || expansionMetrics.maxCollapsibleSteps > 0)) {
+                    separator();
+                    const expandTrig = addSubmenu(
+                        menu,
+                        0,
+                        t('Expand child nodes' as any),
+                        sub => buildLevelSubmenu(
+                            sub,
+                            'expand',
+                            expansionMetrics.maxExpandableSteps,
+                            n => this.map.expandNodeChildrenLevels?.(node, n),
+                            () => this.map.expandNodeChildrenLevels?.(node)
+                        ),
+                        expansionMetrics.maxExpandableSteps <= 0
+                    );
+                    expandTrig.dataset.mmAction = 'expand-children';
+                    const collapseTrig = addSubmenu(
+                        menu,
+                        0,
+                        t('Collapse child nodes' as any),
+                        sub => buildLevelSubmenu(
+                            sub,
+                            'collapse',
+                            expansionMetrics.maxCollapsibleSteps,
+                            n => this.map.collapseNodeChildrenLevels?.(node, n),
+                            () => this.map.collapseNodeChildrenLevels?.(node)
+                        ),
+                        expansionMetrics.maxCollapsibleSteps <= 0
+                    );
+                    collapseTrig.dataset.mmAction = 'collapse-children';
+                }
                 separator();
                 const hasNote = !!node.data.note;
                 action(t(hasNote ? 'Edit note' : 'Add note'), () => this.map.openNodeNote?.(node, hasNote ? 'preview' : 'edit'));

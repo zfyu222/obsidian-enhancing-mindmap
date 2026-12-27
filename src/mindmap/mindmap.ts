@@ -3281,8 +3281,151 @@ export default class MindMap {
         this.exec.history.execute(new SetLayoutDirect(this, this.pageLayoutDirect, next));
         this.emit('toolbarChange');
     }
+    private isMainRootNode(node: INode): boolean {
+        return node === this.root || (!!node.data?.isRoot && !node.data?.summaryRoot);
+    }
+    private getExpandableChildren(node: INode): INode[] {
+        const result: INode[] = [];
+        const seen = new Set<INode>();
+        const push = (child?: INode) => {
+            if (!child || seen.has(child)) return;
+            seen.add(child);
+            result.push(child);
+        };
+        if (node?.children?.length) node.children.forEach(push);
+        if (this.grafts?.roots?.length) {
+            this.grafts.roots.forEach(root => {
+                if (root.target === node) push(root.node);
+            });
+        }
+        return result;
+    }
     private hasExpandableChildren(node: INode): boolean {
         return node.children.length > 0 || !!this.grafts?.roots?.some(root => root.target === node);
+    }
+    getNodeExpansionMetrics(node: INode): {
+        hasChildren: boolean;
+        maxDepth: number;
+        maxVisibleDepth: number;
+        maxExpandableSteps: number;
+        maxCollapsibleSteps: number;
+    } {
+        if (!node) {
+            return { hasChildren: false, maxDepth: 0, maxVisibleDepth: 0, maxExpandableSteps: 0, maxCollapsibleSteps: 0 };
+        }
+        const subtreeHeight = (cur: INode, visited: Set<INode>): number => {
+            if (!cur || visited.has(cur)) return 0;
+            visited.add(cur);
+            const children = this.getExpandableChildren(cur);
+            if (!children.length) return 0;
+            let best = 0;
+            for (let i = 0; i < children.length; i++) {
+                const h = 1 + subtreeHeight(children[i], visited);
+                if (h > best) best = h;
+            }
+            return best;
+        };
+        const maxDepth = subtreeHeight(node, new Set());
+        let maxVisibleDepth = 0;
+        let maxExpandableSteps = 0;
+        const visitedVisible = new Set<INode>();
+        const walkVisible = (cur: INode, depth: number) => {
+            if (!cur || visitedVisible.has(cur)) return;
+            visitedVisible.add(cur);
+            const children = this.getExpandableChildren(cur);
+            if (!children.length) return;
+            if (!cur.isExpand) {
+                const steps = subtreeHeight(cur, new Set());
+                if (steps > maxExpandableSteps) maxExpandableSteps = steps;
+                return;
+            }
+            if (depth + 1 > maxVisibleDepth) maxVisibleDepth = depth + 1;
+            for (let i = 0; i < children.length; i++) {
+                walkVisible(children[i], depth + 1);
+            }
+        };
+        walkVisible(node, 0);
+        const minDepth = this.isMainRootNode(node) ? 1 : 0;
+        const maxCollapsibleSteps = Math.max(0, maxVisibleDepth - minDepth);
+        return {
+            hasChildren: maxDepth > 0,
+            maxDepth,
+            maxVisibleDepth,
+            maxExpandableSteps,
+            maxCollapsibleSteps
+        };
+    }
+    expandNodeChildrenLevels(node: INode, levels?: number): boolean {
+        if (this.isComposing || !node || !this.hasExpandableChildren(node)) return false;
+        if (levels !== undefined && levels !== Infinity && (!Number.isInteger(levels) || levels < 1)) return false;
+        const targetLevels = levels === undefined ? Infinity : levels;
+        this.finishEditingForHistory();
+        const changes: Array<{ node: INode; before: boolean; after: boolean }> = [];
+        const seen = new Set<INode>();
+        const expandFromFrontier = (cur: INode, remaining: number) => {
+            if (!cur || seen.has(cur)) return;
+            const children = this.getExpandableChildren(cur);
+            if (!children.length) return;
+            seen.add(cur);
+            if (remaining > 0) {
+                if (!cur.isExpand) changes.push({ node: cur, before: cur.isExpand, after: true });
+                const nextRemaining = remaining === Infinity ? Infinity : remaining - 1;
+                for (let i = 0; i < children.length; i++) {
+                    expandFromFrontier(children[i], nextRemaining);
+                }
+            } else {
+                if (cur.isExpand) changes.push({ node: cur, before: cur.isExpand, after: false });
+            }
+        };
+        const visited = new Set<INode>();
+        const findFrontiers = (cur: INode) => {
+            if (!cur || visited.has(cur)) return;
+            visited.add(cur);
+            const children = this.getExpandableChildren(cur);
+            if (!children.length) return;
+            if (!cur.isExpand) {
+                expandFromFrontier(cur, targetLevels);
+                return;
+            }
+            for (let i = 0; i < children.length; i++) {
+                findFrontiers(children[i]);
+            }
+        };
+        findFrontiers(node);
+        if (!changes.length) return false;
+        this.exec.history.execute(new SetLevelExpansion(this, changes));
+        this.emit('toolbarChange');
+        return true;
+    }
+    collapseNodeChildrenLevels(node: INode, levels?: number): boolean {
+        if (this.isComposing || !node || !this.hasExpandableChildren(node)) return false;
+        if (levels !== undefined && levels !== Infinity && (!Number.isInteger(levels) || levels < 1)) return false;
+        const metrics = this.getNodeExpansionMetrics(node);
+        if (metrics.maxCollapsibleSteps <= 0) return false;
+        const minDepth = this.isMainRootNode(node) ? 1 : 0;
+        const targetDepth = (levels === undefined || levels === Infinity)
+            ? minDepth
+            : Math.max(minDepth, metrics.maxVisibleDepth - levels);
+        this.finishEditingForHistory();
+        const changes: Array<{ node: INode; before: boolean; after: boolean }> = [];
+        const visited = new Set<INode>();
+        const walk = (cur: INode, depth: number) => {
+            if (!cur || visited.has(cur)) return;
+            visited.add(cur);
+            const children = this.getExpandableChildren(cur);
+            if (!children.length || !cur.isExpand) return;
+            if (depth >= targetDepth) {
+                changes.push({ node: cur, before: true, after: false });
+            }
+            for (let i = 0; i < children.length; i++) {
+                walk(children[i], depth + 1);
+            }
+        };
+        walk(node, 0);
+        if (!changes.length) return false;
+        this.exec.history.execute(new SetLevelExpansion(this, changes));
+        this.emit('toolbarChange');
+        return true;
     }
     private expandableNodes(expand: boolean): INode[] {
         if (!this.root) return [];
