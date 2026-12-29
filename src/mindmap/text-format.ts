@@ -483,7 +483,18 @@ export default class TextFormatMenu {
             addAction(parent, t('Insert quote'), () => insertNodeSnippet(this.map, target, '> ', { mode: 'toggle-prefix', focusEdit: true }));
             addAction(parent, t('Insert formula'), () => insertNodeSnippet(this.map, target, '$$\n\n$$', { focusEdit: true, cursorOffset: 3 }));
             addAction(parent, t('Insert link'), () => insertNodeSnippet(this.map, target, '[text](https://)', { focusEdit: true, cursorOffset: 1, selectionEnd: 5 }));
-            addAction(parent, t('Insert internal link'), () => insertNodeSnippet(this.map, target, '[[]]', { focusEdit: true, cursorOffset: 2 }));
+            const internalLinkBtn = addAction(parent, t('Insert internal link'), () => {
+                if (typeof this.map.openInternalLinkPicker === 'function') {
+                    const rect = node.containEl?.getBoundingClientRect?.();
+                    const anchor = rect && (rect.width || rect.height)
+                        ? rect
+                        : { left: event.clientX, top: event.clientY, right: event.clientX, bottom: event.clientY };
+                    this.map.openInternalLinkPicker(node, anchor);
+                } else {
+                    insertNodeSnippet(this.map, target, '[[]]', { focusEdit: true, cursorOffset: 2 });
+                }
+            });
+            internalLinkBtn.dataset.mmAction = 'insert-internal-link';
             addSeparator(parent);
             addAction(parent, t('Insert images'), () => insertNodeImages(this.map, target), !this.map.view?.pickImages);
             addAction(parent, t('Insert icon'), () => {

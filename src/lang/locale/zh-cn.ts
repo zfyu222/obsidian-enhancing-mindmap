@@ -449,4 +449,9 @@ export default {
     'Collapse all child nodes': '收缩全部子节点',
     'Custom levels': '指定级数',
     'Apply': '确定',
+    'Search files to link...': '搜索笔记或文件...',
+    'No matching files': '未找到匹配的文件',
+    'No files in vault': '仓库中暂无可选文件',
+    'Showing {shown} of {total} files, type to filter': '显示前 {shown} / 共 {total} 个文件，可输入关键词筛选',
+    'Clear search': '清除搜索',
 };

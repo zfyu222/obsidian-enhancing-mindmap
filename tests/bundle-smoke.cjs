@@ -296,3 +296,46 @@ lvlExec.undo();
 assert.equal(lA.isExpand, false);
 assert.equal(lA1.isExpand, true);
 console.log('Release bundle single-node N-level expand/collapse checks passed.');
+
+// Exercise bundled internal link picker helpers and MindMap.prototype.openInternalLinkPicker.
+assert.equal(typeof MindMap.prototype.openInternalLinkPicker, 'function');
+const pickerVars = new Map();
+function collectVars(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(bundle) === 'MAX_VISIBLE_LINK_FILES') {
+        pickerVars.set('MAX_VISIBLE_LINK_FILES', 'const ' + node.getText(bundle) + ';');
+    }
+    ts.forEachChild(node, collectVars);
+}
+collectVars(bundle);
+const pickerFnNames = [
+    'getRawVaultFiles', 'dirnameFromPath', 'basenameFromPath', 'extensionFromName',
+    'compareEntries', 'isSubsequence', 'collectVaultLinkFiles', 'filterVaultLinkFiles',
+    'formatInternalLink', 'computePickerPosition', 'isImeCompositionKey', 'isCoarsePointer',
+    'InternalLinkPicker'
+];
+const pickerCode = [
+    pickerVars.get('MAX_VISIBLE_LINK_FILES') || '',
+    ...pickerFnNames.map(name => {
+        assert.ok(declarations.has(name), `Release bundle missing ${name}`);
+        return declarations.get(name);
+    })
+].join('\n');
+const pickerApi = vm.runInNewContext(
+    `const t = k => k;\n${pickerCode}\n({ MAX_VISIBLE_LINK_FILES, collectVaultLinkFiles, filterVaultLinkFiles, formatInternalLink, computePickerPosition, InternalLinkPicker })`
+);
+assert.equal(pickerApi.MAX_VISIBLE_LINK_FILES, 100);
+const pFiles = [
+    { path: 'Notes/Alpha.md', name: 'Alpha.md', basename: 'Alpha', extension: 'md', parent: { path: 'Notes' }, stat: { mtime: 200 } },
+    { path: 'Archive/Alpha.md', name: 'Alpha.md', basename: 'Alpha', extension: 'md', parent: { path: 'Archive' }, stat: { mtime: 100 } },
+    { path: 'Notes/Guide.md', name: 'Guide.md', basename: 'Guide', extension: 'md', parent: { path: 'Notes' }, stat: { mtime: 300 } },
+    { path: 'Assets/File.pdf', name: 'File.pdf', basename: 'File', extension: 'pdf', parent: { path: 'Assets' }, stat: { mtime: 400 } }
+];
+const pEntries = pickerApi.collectVaultLinkFiles({ vault: { getFiles: () => pFiles } }, 'Notes/Guide.md');
+assert.deepEqual(Array.from(pEntries, e => e.path), ['Notes/Alpha.md', 'Archive/Alpha.md', 'Notes/Guide.md', 'Assets/File.pdf']);
+assert.deepEqual(Array.from(pickerApi.filterVaultLinkFiles(pEntries, 'gui'), e => e.path), ['Notes/Guide.md']);
+assert.equal(pickerApi.formatInternalLink({}, pFiles[0], 'Maps/Map.md', pFiles), '[[Notes/Alpha]]');
+assert.equal(pickerApi.formatInternalLink({}, pFiles[2], 'Maps/Map.md', pFiles), '[[Guide]]');
+assert.equal(pickerApi.formatInternalLink({}, pFiles[3], 'Maps/Map.md', pFiles), '[[Assets/File.pdf]]');
+assert.equal(typeof pickerApi.computePickerPosition, 'function');
+assert.equal(typeof pickerApi.InternalLinkPicker, 'function');
+console.log('Release bundle internal link picker checks passed.');

@@ -255,6 +255,12 @@ export default class MindMapToolbar {
     menu.addItem(item => item.setTitle(t(target?.data.note ? 'Edit note' : 'Add note')).setIcon('file-text').onClick(() => {
       if (target) this.map.openNodeNote?.(target, 'edit');
     }));
+    menu.addItem(item => item.setTitle(t('Insert internal link')).setIcon('link').onClick(() => {
+      if (!target) return;
+      const nodeRect = target.containEl?.getBoundingClientRect?.();
+      const btnRect = this.buttons.insert?.getBoundingClientRect?.() || null;
+      this.map.openInternalLinkPicker?.(target, nodeRect && (nodeRect.width || nodeRect.height) ? nodeRect : btnRect);
+    }));
     menu.addSeparator();
     menu.addItem(item => item.setTitle(t('Insert parent node')).onClick(() => this.map.insertParentNode?.()));
     menu.addItem(item => item.setTitle(t('Add boundary')).onClick(() => this.map.boundaries?.create()));

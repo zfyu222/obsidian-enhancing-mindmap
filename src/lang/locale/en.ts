@@ -472,4 +472,9 @@ export default {
     'Collapse all child nodes': 'Collapse all child nodes',
     'Custom levels': 'Custom',
     'Apply': 'Apply',
+    'Search files to link...': 'Search notes or files...',
+    'No matching files': 'No matching files',
+    'No files in vault': 'No files in vault',
+    'Showing {shown} of {total} files, type to filter': 'Showing {shown} of {total} files — type to filter',
+    'Clear search': 'Clear search',
 };

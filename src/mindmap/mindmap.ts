@@ -13,7 +13,8 @@ import BoundaryManager from '../boundaries/manager'
 import GraftManager from '../grafts/manager'
 import KeywordHighlighter from './keyword-highlights'
 import ViewHistory from './view-history'
-import TextFormatMenu, { editorSelection, insertPlainTextInEditor, replaceEditorRange, selectEditorOffsets } from './text-format'
+import TextFormatMenu, { editorSelection, insertNodeSnippet, insertPlainTextInEditor, replaceEditorRange, selectEditorOffsets } from './text-format'
+import InternalLinkPicker, { formatInternalLink, PickerAnchorRect } from './internal-link-picker'
 import NodeNotePopover, { NotePopoverMode } from './NodeNotePopover'
 import MindMapSearchBar from './search-bar'
 import ShortcutsModal from './shortcuts-modal'
@@ -142,6 +143,7 @@ export default class MindMap {
     viewHistory?: ViewHistory;
     summaryTransaction = false;
     textFormatMenu?: TextFormatMenu;
+    internalLinkPicker?: InternalLinkPicker;
     notePopover?: NodeNotePopover;
     searchBar?: MindMapSearchBar;
     shortcutsModal?: ShortcutsModal;
@@ -545,6 +547,7 @@ export default class MindMap {
             else e.preventDefault();
             return;
         }
+        if (this.internalLinkPicker?.isOpen) return;
         if (!this.view || this.view.app.workspace.getActiveViewOfType(MindMapView) !== this.view) return;
         const target = e.target as HTMLElement;
         const key = e.key.toLowerCase();
@@ -1863,14 +1866,19 @@ export default class MindMap {
                 return;
             }
 
-            if (targetEl.tagName == 'A' && targetEl.hasClass("internal-link")) {
+            const internalLinkEl = (targetEl.tagName === 'A' && (targetEl.hasClass?.('internal-link') || targetEl.classList?.contains('internal-link')))
+                ? targetEl
+                : (targetEl.closest?.('a.internal-link') as HTMLElement | null);
+            if (internalLinkEl) {
                 evt.preventDefault();
-                var targetEl = evt.target as HTMLElement;
-                var href = targetEl.getAttr("href");
-                if(href){
+                const href = internalLinkEl.getAttr?.('data-href') ||
+                    internalLinkEl.getAttribute?.('data-href') ||
+                    internalLinkEl.getAttr?.('href') ||
+                    internalLinkEl.getAttribute?.('href');
+                if (href) {
                     this.view.app.workspace.openLinkText(
                         href,
-                        this.view.file.path,
+                        this.view.file?.path || this.path || '',
                         evt.ctrlKey || evt.metaKey
                     );
                 }
@@ -3038,6 +3046,8 @@ export default class MindMap {
         this.renderRefreshTimer = undefined;
         this.grafts?.clear();
         this.textFormatMenu?.close();
+        this.internalLinkPicker?.close();
+        this.internalLinkPicker = undefined;
         this.notePopover?.close(false);
         this.searchBar?.destroy();
         this.searchBar = undefined;
@@ -3647,6 +3657,40 @@ export default class MindMap {
         this.finishEditingForHistory();
         if (!this.notePopover) this.notePopover = new NodeNotePopover(this);
         this.notePopover.open(target, mode, anchorEl);
+    }
+
+    openInternalLinkPicker(node?: INode, anchorRect?: PickerAnchorRect | null): boolean {
+        const target = node || this.selectNode || this.root;
+        if (!target || this.disposed || this.isComposing || this.getNodeById(target.getId()) !== target) return false;
+        const app = this.view?.app;
+        if (!app?.vault) {
+            return insertNodeSnippet(this, target, '[[]]', { focusEdit: true, cursorOffset: 2 });
+        }
+        this.finishEditingForHistory();
+        this.setSelectedNodes([target], target, false);
+        const doc = this.containerEL?.ownerDocument || document;
+        if (!this.internalLinkPicker) this.internalLinkPicker = new InternalLinkPicker(doc);
+        const sourcePath = this.view?.file?.path || this.path || '';
+        const rect = anchorRect || target.containEl?.getBoundingClientRect?.() || null;
+        this.internalLinkPicker.open({
+            app,
+            sourcePath,
+            anchorRect: rect,
+            onSelect: (entry, rawFiles) => {
+                if (this.disposed || this.isComposing || this.getNodeById(target.getId()) !== target) return;
+                const source = this.grafts?.original(target) || target;
+                if (this.getNodeById(source.getId()) !== source) return;
+                const currentSourcePath = this.view?.file?.path || this.path || '';
+                const link = formatInternalLink(app, entry.file, currentSourcePath, rawFiles);
+                if (!link) return;
+                insertNodeSnippet(this, target, link);
+                this.focusAfterHistory();
+            },
+            onCancel: () => {
+                if (!this.disposed) this.focusAfterHistory();
+            }
+        });
+        return true;
     }
 
     deleteNodeNote(node?: INode) {
